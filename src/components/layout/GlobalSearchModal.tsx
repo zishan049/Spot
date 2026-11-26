@@ -1,0 +1,468 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Disc3,
+  FolderOpen,
+  Info,
+  Library,
+  ListPlus,
+  Play,
+  Search as SearchIcon,
+  Layers,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { isTauriRuntime, libraryCommands } from '../../services/ipc';
+import { useAppStore } from '../../stores/useAppStore';
+import { useLibraryStore } from '../../stores/useLibraryStore';
+import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
+import { usePlaybackStore } from '../../stores/usePlaybackStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
+import { TrackArtwork } from '../library/TrackArtwork';
+import { AudioFormatBadge } from '../badges/AudioFormatBadge';
+import { RubberSegment } from '../ui/RubberSegment';
+import { LatticeLoader } from '../ui/LatticeLoader';
+import type { TrackRow } from '../../types';
+
+type SearchScope = 'all' | 'tracks' | 'albums' | 'artists' | 'playcards';
+
+/**
+ * Dropdown Global Search Modal anchored smoothly directly under the top Search pill.
+ * Replaces dedicated full-page Search navigation.
+ */
+export const GlobalSearchModal: React.FC = () => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const {
+    isSearchOpen,
+    closeSearch,
+    navigate,
+    openLibraryBranch,
+    openTrackDetails,
+    setFullPlayerOpen,
+  } = useAppStore();
+  const { tracks: localTracks, albums, artists } = useLibraryStore();
+  const { playcards, selectPlayCard } = usePlayCardsStore();
+  const { playTrack, addToQueue } = usePlaybackStore();
+  const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
+
+  const [query, setQuery] = useState('');
+  const [scope, setScope] = useState<SearchScope>('all');
+  const [results, setResults] = useState<TrackRow[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    setQuery('');
+    const t = window.setTimeout(() => inputRef.current?.focus(), 40);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeSearch();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isSearchOpen, closeSearch]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (!isTauriRuntime()) {
+        const lower = trimmed.toLowerCase();
+        setResults(
+          localTracks.filter(
+            (t) =>
+              t.title.toLowerCase().includes(lower) ||
+              t.artist.toLowerCase().includes(lower) ||
+              t.album.toLowerCase().includes(lower) ||
+              (t.genre?.toLowerCase().includes(lower) ?? false)
+          )
+        );
+        return;
+      }
+
+      setIsSearching(true);
+      libraryCommands
+        .search(trimmed, 100)
+        .then((rows) => setResults(rows))
+        .finally(() => setIsSearching(false));
+    }, 120);
+
+    return () => window.clearTimeout(timer);
+  }, [query, localTracks]);
+
+  const matchingAlbums = useMemo(() => {
+    const lower = query.trim().toLowerCase();
+    if (!lower) return [];
+    return albums.filter(
+      (a) => a.album.toLowerCase().includes(lower) || a.artist.toLowerCase().includes(lower)
+    );
+  }, [query, albums]);
+
+  const matchingArtists = useMemo(() => {
+    const lower = query.trim().toLowerCase();
+    if (!lower) return [];
+    return artists.filter((a) => a.artist.toLowerCase().includes(lower));
+  }, [query, artists]);
+
+  const matchingPlayCards = useMemo(() => {
+    const lower = query.trim().toLowerCase();
+    if (!lower) return [];
+    return playcards.filter(
+      (p) =>
+        p.name.toLowerCase().includes(lower) ||
+        (p.description?.toLowerCase().includes(lower) ?? false)
+    );
+  }, [query, playcards]);
+
+  const hasQuery = query.trim().length > 0;
+  const noMatches =
+    hasQuery &&
+    !isSearching &&
+    results.length === 0 &&
+    matchingAlbums.length === 0 &&
+    matchingArtists.length === 0 &&
+    matchingPlayCards.length === 0;
+
+  return (
+    <AnimatePresence>
+      {isSearchOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Global Search"
+          className="fixed inset-0 z-[70] flex flex-col items-center pt-12 px-4"
+        >
+          {/* Dimmed backdrop */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reducedMotion ? 0 : 0.15 }}
+            onClick={closeSearch}
+            className="fixed inset-0 bg-black/55 backdrop-blur-xs"
+            aria-hidden="true"
+          />
+
+          {/* Glass Dropdown Modal anchored neatly beneath the Search pill */}
+          <motion.div
+            initial={reducedMotion ? false : { opacity: 0, y: -10, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+            className="relative z-10 w-full max-w-2xl glass-panel rounded-[22px] overflow-hidden shadow-[var(--shadow-elevated)]"
+          >
+            {/* Input Bar */}
+            <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center gap-3">
+              <span className="w-8 h-8 rounded-full bg-[var(--accent-soft)] border border-[var(--accent)]/30 flex items-center justify-center text-[var(--accent)] shrink-0">
+                <SearchIcon className="w-4 h-4" />
+              </span>
+
+              <input
+                ref={inputRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search indexed tracks, albums, artists, or PlayCards..."
+                aria-label="Search local library"
+                className="flex-1 bg-transparent border-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none min-w-0"
+              />
+
+              {isSearching ? (
+                <LatticeLoader size="sm" label="Searching" />
+              ) : hasQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search query"
+                  className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              ) : (
+                <kbd className="text-[10px] font-mono-tech text-[var(--text-muted)] px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                  ESC
+                </kbd>
+              )}
+            </div>
+
+            {/* Scope Filter */}
+            <div className="px-4 py-2 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+              <RubberSegment<SearchScope>
+                ariaLabel="Search scope"
+                size="sm"
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'tracks', label: 'Tracks' },
+                  { value: 'albums', label: 'Albums' },
+                  { value: 'artists', label: 'Artists' },
+                  { value: 'playcards', label: 'PlayCards' },
+                ]}
+              />
+              {hasQuery && (
+                <span className="text-[11px] font-mono-tech text-[var(--text-muted)]">
+                  {results.length} matches
+                </span>
+              )}
+            </div>
+
+            {/* Results / Quick Jumps */}
+            <div className="max-h-[420px] overflow-y-auto p-3 space-y-4">
+              {!hasQuery && (
+                <div className="space-y-2">
+                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Quick Jumps
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      {
+                        label: 'All Tracks',
+                        icon: Library,
+                        onClick: () => {
+                          setFullPlayerOpen(false);
+                          openLibraryBranch('tracks');
+                          closeSearch();
+                        },
+                      },
+                      {
+                        label: 'Play Queue',
+                        icon: Disc3,
+                        onClick: () => {
+                          setFullPlayerOpen(false);
+                          openLibraryBranch('queue');
+                          closeSearch();
+                        },
+                      },
+                      {
+                        label: 'Song Space',
+                        icon: FolderOpen,
+                        onClick: () => {
+                          setFullPlayerOpen(false);
+                          navigate('song-space');
+                          closeSearch();
+                        },
+                      },
+                      {
+                        label: 'Smart Sort',
+                        icon: Layers,
+                        onClick: () => {
+                          setFullPlayerOpen(false);
+                          navigate('smart-sort');
+                          closeSearch();
+                        },
+                      },
+                    ].map((q) => {
+                      const Icon = q.icon;
+                      return (
+                        <button
+                          key={q.label}
+                          type="button"
+                          onClick={q.onClick}
+                          className="glass-btn px-3 py-2.5 rounded-[var(--radius-md)] flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <Icon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                          <span className="truncate">{q.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {noMatches && (
+                <div className="py-10 text-center space-y-1">
+                  <p className="text-sm font-semibold">
+                    No local matches for &ldquo;{query.trim()}&rdquo;
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Try another title, artist, album, or PlayCard name.
+                  </p>
+                </div>
+              )}
+
+              {hasQuery &&
+                (scope === 'all' || scope === 'playcards') &&
+                matchingPlayCards.length > 0 && (
+                  <section className="space-y-1.5">
+                    <h3 className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      PlayCards ({matchingPlayCards.length})
+                    </h3>
+                    <div className="flex flex-wrap gap-2 px-1">
+                      {matchingPlayCards.map((pc) => (
+                        <button
+                          key={pc.id}
+                          type="button"
+                          onClick={() => {
+                            void selectPlayCard(pc.id);
+                            setFullPlayerOpen(false);
+                            navigate('playcards');
+                            closeSearch();
+                          }}
+                          className="glass-btn px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Disc3 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <span>{pc.name}</span>
+                          <span className="text-[10px] text-[var(--text-muted)]">
+                            ({pc.trackCount})
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+              {hasQuery &&
+                (scope === 'all' || scope === 'artists') &&
+                matchingArtists.length > 0 && (
+                  <section className="space-y-1.5">
+                    <h3 className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Artists ({matchingArtists.length})
+                    </h3>
+                    <div className="flex flex-wrap gap-2 px-1">
+                      {matchingArtists.slice(0, 10).map((a) => (
+                        <button
+                          key={a.artist}
+                          type="button"
+                          onClick={() => {
+                            setFullPlayerOpen(false);
+                            openLibraryBranch('artists');
+                            closeSearch();
+                          }}
+                          className="glass-btn px-3 py-1.5 rounded-full text-xs cursor-pointer"
+                        >
+                          <span className="font-medium">{a.artist}</span>{' '}
+                          <span className="text-[var(--text-muted)]">• {a.trackCount}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+              {hasQuery &&
+                (scope === 'all' || scope === 'albums') &&
+                matchingAlbums.length > 0 && (
+                  <section className="space-y-1.5">
+                    <h3 className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Albums ({matchingAlbums.length})
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 px-1">
+                      {matchingAlbums.slice(0, 6).map((alb) => (
+                        <button
+                          key={`${alb.album}-${alb.representativeTrackId}`}
+                          type="button"
+                          onClick={() => {
+                            setFullPlayerOpen(false);
+                            openLibraryBranch('albums');
+                            closeSearch();
+                          }}
+                          className="glass-card glass-card-interactive p-2 rounded-[var(--radius-md)] flex items-center gap-2.5 text-left cursor-pointer"
+                        >
+                          <TrackArtwork
+                            trackId={alb.representativeTrackId}
+                            alt={alb.album}
+                            sizeClass="w-9 h-9"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{alb.album}</div>
+                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                              {alb.artist}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+              {hasQuery && (scope === 'all' || scope === 'tracks') && results.length > 0 && (
+                <section className="space-y-1.5">
+                  <h3 className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Tracks ({results.length})
+                  </h3>
+                  <div className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 overflow-hidden">
+                    {results.map((track) => (
+                      <div
+                        key={track.id}
+                        className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-[var(--bg-hover)] transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void playTrack(track);
+                            closeSearch();
+                          }}
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <TrackArtwork
+                            trackId={track.id}
+                            hasArtwork={track.hasArtwork}
+                            alt={track.album}
+                            sizeClass="w-9 h-9"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{track.title}</div>
+                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                              {track.artist} • {track.album}
+                            </div>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <AudioFormatBadge audio={track.audio} size="xs" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void playTrack(track);
+                              closeSearch();
+                            }}
+                            title="Play track"
+                            aria-label={`Play ${track.title}`}
+                            className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
+                          >
+                            <Play className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void addToQueue(track, false)}
+                            title="Add to Queue"
+                            aria-label={`Add ${track.title} to queue`}
+                            className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
+                          >
+                            <ListPlus className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFullPlayerOpen(false);
+                              openTrackDetails(track.id);
+                              closeSearch();
+                            }}
+                            title="Inspect track"
+                            aria-label={`Inspect ${track.title}`}
+                            className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
+                          >
+                            <Info className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};

@@ -1,0 +1,924 @@
+use crate::audio::decoder::DecoderEvent;
+use crate::audio::engine::AudioEngine;
+use crate::domain::library_source::TrackAvailability;
+use crate::domain::playback::{AudioDeviceDescriptor, PlaybackState, PlaybackStatus, RepeatMode};
+use crate::domain::track::TrackRow;
+use crate::errors::{SpotError, SpotErrorCode};
+use crate::events::{
+    PlaybackPositionPayload, EVENT_PLAYBACK_POSITION, EVENT_PLAYBACK_STATE,
+    EVENT_PLAYBACK_TRACK_CHANGED, EVENT_QUEUE_CHANGED,
+};
+use crate::persistence::database::Database;
+use crate::persistence::playback_repo::PlaybackResumeState;
+use parking_lot::Mutex;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
+
+#[derive(Debug, Clone)]
+pub struct QueueStateModel {
+    pub queue: Vec<String>,
+    pub current_index: Option<usize>,
+    pub state: PlaybackState,
+    pub repeat_mode: RepeatMode,
+    pub shuffle: bool,
+    pub active_generation: u64,
+    pub error_message: Option<String>,
+}
+
+impl Default for QueueStateModel {
+    fn default() -> Self {
+        Self {
+            queue: Vec::new(),
+            current_index: None,
+            state: PlaybackState::Idle,
+            repeat_mode: RepeatMode::Off,
+            shuffle: false,
+            active_generation: 0,
+            error_message: None,
+        }
+    }
+}
+
+impl QueueStateModel {
+    pub fn current_track_id(&self) -> Option<String> {
+        self.current_index
+            .and_then(|idx| self.queue.get(idx).cloned())
+    }
+
+    pub fn next_index(&self, manual: bool) -> Option<usize> {
+        if self.queue.is_empty() {
+            return None;
+        }
+        let cur = match self.current_index {
+            Some(i) => i,
+            None => return Some(0),
+        };
+
+        if !manual && self.repeat_mode == RepeatMode::One {
+            return Some(cur);
+        }
+
+        if self.shuffle && self.queue.len() > 1 {
+            // Deterministic pseudo-random hop avoiding immediate repeat of current index
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos() as usize)
+                .unwrap_or(1);
+            let step = 1 + (seed % (self.queue.len() - 1));
+            return Some((cur + step) % self.queue.len());
+        }
+
+        if cur + 1 < self.queue.len() {
+            Some(cur + 1)
+        } else if self.repeat_mode == RepeatMode::All {
+            Some(0)
+        } else {
+            None
+        }
+    }
+
+    pub fn prev_index(&self) -> Option<usize> {
+        if self.queue.is_empty() {
+            return None;
+        }
+        let cur = self.current_index.unwrap_or(0);
+        if cur > 0 {
+            Some(cur - 1)
+        } else if self.repeat_mode == RepeatMode::All {
+            Some(self.queue.len() - 1)
+        } else {
+            Some(0)
+        }
+    }
+}
+
+pub struct PlaybackService {
+    engine: Arc<AudioEngine>,
+    db: Arc<Mutex<Database>>,
+    inner: Arc<Mutex<QueueStateModel>>,
+    app_handle: Arc<Mutex<Option<AppHandle>>>,
+}
+
+impl PlaybackService {
+    pub fn new(db: Arc<Mutex<Database>>) -> Arc<Self> {
+        let (engine, event_rx) = AudioEngine::new();
+        let engine = Arc::new(engine);
+
+        let (initial_queue, resume) = {
+            let guard = db.lock();
+            let q = guard.load_queue_ids().unwrap_or_default();
+            let r = guard.load_playback_resume_state().unwrap_or_default();
+            (q, r)
+        };
+
+        engine.set_volume(resume.volume);
+        engine.set_muted(resume.is_muted);
+
+        let initial_index = resume.queue_index.filter(|&i| i < initial_queue.len()).or_else(|| {
+            resume
+                .current_track_id
+                .as_ref()
+                .and_then(|tid| initial_queue.iter().position(|q| q == tid))
+        });
+
+        let model = QueueStateModel {
+            queue: initial_queue,
+            current_index: initial_index,
+            state: if initial_index.is_some() {
+                PlaybackState::Paused
+            } else {
+                PlaybackState::Idle
+            },
+            repeat_mode: resume.repeat_mode,
+            shuffle: resume.shuffle,
+            active_generation: 0,
+            error_message: None,
+        };
+
+        let service = Arc::new(Self {
+            engine,
+            db,
+            inner: Arc::new(Mutex::new(model)),
+            app_handle: Arc::new(Mutex::new(None)),
+        });
+
+        Self::spawn_coordinator(service.clone(), event_rx);
+        service
+    }
+
+    pub fn attach_app(&self, app: AppHandle) {
+        *self.app_handle.lock() = Some(app);
+    }
+
+    fn emit_state(&self) {
+        if let Some(ref app) = *self.app_handle.lock() {
+            let status = self.status();
+            let _ = app.emit(EVENT_PLAYBACK_STATE, &status);
+        }
+    }
+
+    fn emit_track_changed(&self, track: Option<&TrackRow>) {
+        if let Some(ref app) = *self.app_handle.lock() {
+            let _ = app.emit(EVENT_PLAYBACK_TRACK_CHANGED, &track);
+        }
+    }
+
+    fn emit_queue_changed(&self) {
+        if let Some(ref app) = *self.app_handle.lock() {
+            let tracks = self.queue_tracks();
+            let _ = app.emit(EVENT_QUEUE_CHANGED, &tracks);
+        }
+    }
+
+    fn persist_resume(&self) {
+        let model = self.inner.lock().clone();
+        let state = PlaybackResumeState {
+            current_track_id: model.current_track_id(),
+            position_ms: self.engine.position_ms(),
+            volume: self.engine.volume(),
+            is_muted: self.engine.is_muted(),
+            repeat_mode: model.repeat_mode,
+            shuffle: model.shuffle,
+            queue_index: model.current_index,
+        };
+        let guard = self.db.lock();
+        let _ = guard.save_playback_resume_state(&state);
+    }
+
+    fn persist_queue(&self) {
+        let q = self.inner.lock().queue.clone();
+        let mut guard = self.db.lock();
+        let _ = guard.save_queue(&q);
+    }
+
+    fn spawn_coordinator(
+        service: Arc<Self>,
+        event_rx: std::sync::mpsc::Receiver<DecoderEvent>,
+    ) {
+        let _ = std::thread::Builder::new()
+            .name("spot-playback-coordinator".to_string())
+            .spawn(move || {
+                let mut last_pos_emit = Instant::now();
+                let mut last_persist = Instant::now();
+
+                loop {
+                    while let Ok(evt) = event_rx.try_recv() {
+                        match evt {
+                            DecoderEvent::Loaded {
+                                generation,
+                                duration_sec,
+                            } => {
+                                let track_id = {
+                                    let mut m = service.inner.lock();
+                                    if m.active_generation != generation {
+                                        None
+                                    } else {
+                                        m.state = PlaybackState::Playing;
+                                        m.error_message = None;
+                                        m.current_track_id()
+                                    }
+                                };
+
+                                if let Some(tid) = track_id {
+                                    let dur_ms = (duration_sec * 1000.0).round() as u64;
+                                    {
+                                        let guard = service.db.lock();
+                                        let _ = guard.update_track_duration_if_missing(&tid, dur_ms);
+                                        let _ = guard.record_playback_history(&tid, 0, false);
+                                    }
+                                    let track = {
+                                        let guard = service.db.lock();
+                                        guard.get_track_by_id(&tid).ok().flatten()
+                                    };
+                                    service.emit_track_changed(track.as_ref());
+                                    service.emit_state();
+                                    service.persist_resume();
+                                }
+                            }
+                            DecoderEvent::Failed { generation, reason } => {
+                                let should_emit = {
+                                    let mut m = service.inner.lock();
+                                    if m.active_generation == generation {
+                                        m.state = PlaybackState::Error;
+                                        m.error_message = Some(reason);
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                };
+                                if should_emit {
+                                    service.emit_state();
+                                }
+                            }
+                            DecoderEvent::Ended { generation } => {
+                                let (matches, completed_tid, next_idx) = {
+                                    let m = service.inner.lock();
+                                    if m.active_generation != generation {
+                                        (false, None, None)
+                                    } else {
+                                        (true, m.current_track_id(), m.next_index(false))
+                                    }
+                                };
+
+                                if matches {
+                                    if let Some(tid) = completed_tid {
+                                        let pos_ms = service.engine.duration_ms();
+                                        let guard = service.db.lock();
+                                        let _ = guard.record_playback_history(&tid, pos_ms, true);
+                                    }
+
+                                    if let Some(idx) = next_idx {
+                                        let _ = service.play_index(idx, 0);
+                                    } else {
+                                        {
+                                            let mut m = service.inner.lock();
+                                            m.state = PlaybackState::Completed;
+                                        }
+                                        service.engine.pause();
+                                        service.emit_state();
+                                        service.persist_resume();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    let is_playing = { service.inner.lock().state == PlaybackState::Playing };
+                    if is_playing && last_pos_emit.elapsed() >= Duration::from_millis(250) {
+                        if let Some(ref app) = *service.app_handle.lock() {
+                            let _ = app.emit(
+                                EVENT_PLAYBACK_POSITION,
+                                PlaybackPositionPayload {
+                                    position_ms: service.engine.position_ms(),
+                                    duration_ms: service.engine.duration_ms(),
+                                },
+                            );
+                        }
+                        last_pos_emit = Instant::now();
+                    }
+
+                    if is_playing && last_persist.elapsed() >= Duration::from_secs(5) {
+                        service.persist_resume();
+                        last_persist = Instant::now();
+                    }
+
+                    std::thread::sleep(Duration::from_millis(60));
+                }
+            });
+    }
+
+    pub fn status(&self) -> PlaybackStatus {
+        let m = self.inner.lock();
+        let dur = self.engine.duration_ms();
+        let fallback_dur = if dur == 0 {
+            m.current_track_id()
+                .and_then(|id| self.db.lock().get_track_by_id(&id).ok().flatten())
+                .and_then(|t| t.audio.duration_ms)
+                .unwrap_or(0)
+        } else {
+            dur
+        };
+
+        PlaybackStatus {
+            state: m.state,
+            current_track_id: m.current_track_id(),
+            position_ms: self.engine.position_ms(),
+            duration_ms: fallback_dur,
+            volume: self.engine.volume(),
+            is_muted: self.engine.is_muted(),
+            repeat_mode: m.repeat_mode,
+            shuffle: m.shuffle,
+            output_sample_rate_hz: self.engine.output_sample_rate_hz(),
+            output_channels: self.engine.output_channels(),
+            error_message: m.error_message.clone().or_else(|| self.engine.output_error()),
+        }
+    }
+
+    pub fn queue_tracks(&self) -> Vec<TrackRow> {
+        let ids = self.inner.lock().queue.clone();
+        let db = self.db.lock();
+        ids.into_iter()
+            .filter_map(|id| db.get_track_by_id(&id).ok().flatten())
+            .collect()
+    }
+
+    pub fn play_track(
+        &self,
+        track_id: &str,
+        queue_track_ids: Option<Vec<String>>,
+    ) -> Result<PlaybackStatus, SpotError> {
+        if let Some(new_q) = queue_track_ids {
+            let idx = new_q.iter().position(|id| id == track_id).unwrap_or(0);
+            {
+                let mut m = self.inner.lock();
+                m.queue = new_q;
+                m.current_index = Some(idx);
+            }
+            self.persist_queue();
+            self.emit_queue_changed();
+            self.play_index(idx, 0)
+        } else {
+            let existing_idx = {
+                let mut m = self.inner.lock();
+                if let Some(idx) = m.queue.iter().position(|id| id == track_id) {
+                    m.current_index = Some(idx);
+                    idx
+                } else {
+                    let insert_at = m.current_index.map(|i| i + 1).unwrap_or(m.queue.len());
+                    m.queue.insert(insert_at, track_id.to_string());
+                    m.current_index = Some(insert_at);
+                    insert_at
+                }
+            };
+            self.persist_queue();
+            self.emit_queue_changed();
+            self.play_index(existing_idx, 0)
+        }
+    }
+
+    pub fn play_index(&self, index: usize, start_pos_ms: u64) -> Result<PlaybackStatus, SpotError> {
+        let track_id = {
+            let mut m = self.inner.lock();
+            if index >= m.queue.len() {
+                return Err(SpotError::not_found(
+                    "Queue item not found.",
+                    format!("Queue index {} is out of range.", index),
+                    "Select another track from your library.",
+                ));
+            }
+            m.current_index = Some(index);
+            m.queue[index].clone()
+        };
+
+        let track = {
+            let db = self.db.lock();
+            db.get_track_by_id(&track_id)?
+        };
+        let Some(track) = track else {
+            self.reconcile_queue_with_db();
+            return Err(SpotError::not_found(
+                "Track not found in library.",
+                "This track was removed from Spot's local index.",
+                "Choose another track or rescan your Song Space folders.",
+            ));
+        };
+
+        let p = Path::new(&track.path);
+        if !p.exists() || track.availability == TrackAvailability::Missing {
+            let msg = format!(
+                "This file is in your library, but its location is unavailable: {}",
+                track.path
+            );
+            {
+                let mut m = self.inner.lock();
+                m.state = PlaybackState::Error;
+                m.error_message = Some(msg.clone());
+            }
+            self.emit_track_changed(Some(&track));
+            self.emit_state();
+            return Err(SpotError::new(
+                SpotErrorCode::PathNotFound,
+                "Spot cannot play this track because the file is missing.",
+                msg,
+                "Reconnect the drive, restore the file, or rescan Song Space.",
+                true,
+            ));
+        }
+
+        if track.availability == TrackAvailability::UnsupportedCodec {
+            let msg = "This track uses an unsupported codec. The rest of your library is unaffected."
+                .to_string();
+            {
+                let mut m = self.inner.lock();
+                m.state = PlaybackState::Error;
+                m.error_message = Some(msg.clone());
+            }
+            self.emit_track_changed(Some(&track));
+            self.emit_state();
+            return Err(SpotError::new(
+                SpotErrorCode::UnsupportedCodec,
+                "Spot cannot decode this audio codec.",
+                msg,
+                "Play another track or convert the file to FLAC, WAV, MP3, AAC, or Vorbis.",
+                true,
+            ));
+        }
+
+        // Set Playing + commit active_generation under lock before/with engine dispatch
+        // so fast decoders emitting DecoderEvent::Loaded never race behind active_generation.
+        {
+            let mut m = self.inner.lock();
+            m.state = PlaybackState::Playing;
+            m.error_message = None;
+            let gen = self.engine.play_file(p, start_pos_ms, false);
+            m.active_generation = gen;
+        }
+        self.emit_track_changed(Some(&track));
+        self.emit_state();
+
+        Ok(self.status())
+    }
+
+    pub fn pause(&self) -> PlaybackStatus {
+        self.engine.pause();
+        {
+            let mut m = self.inner.lock();
+            if m.state == PlaybackState::Playing || m.state == PlaybackState::Loading {
+                m.state = PlaybackState::Paused;
+            }
+        }
+        self.persist_resume();
+        self.emit_state();
+        self.status()
+    }
+
+    pub fn resume(&self) -> Result<PlaybackStatus, SpotError> {
+        let (idx, state, current_tid) = {
+            let m = self.inner.lock();
+            (m.current_index, m.state, m.current_track_id())
+        };
+
+        let (Some(index), Some(tid)) = (idx, current_tid) else {
+            return Err(SpotError::not_found(
+                "No track is loaded to play.",
+                "The playback queue has no active track.",
+                "Pick any track from Home, Search, or Library.",
+            ));
+        };
+
+        let exists = { self.db.lock().get_track_by_id(&tid)?.is_some() };
+        if !exists {
+            self.reconcile_queue_with_db();
+            return Err(SpotError::not_found(
+                "Track not found in library.",
+                "This track was removed from Spot's local index.",
+                "Choose another track or rescan your Song Space folders.",
+            ));
+        }
+
+        if self.engine.duration_ms() == 0 || state == PlaybackState::Idle || state == PlaybackState::Completed {
+            let pos = if state == PlaybackState::Completed {
+                0
+            } else {
+                let db = self.db.lock();
+                db.load_playback_resume_state()
+                    .map(|r| r.position_ms)
+                    .unwrap_or(0)
+            };
+            return self.play_index(index, pos);
+        }
+
+        self.engine.resume();
+        {
+            let mut m = self.inner.lock();
+            m.state = PlaybackState::Playing;
+            m.error_message = None;
+        }
+        self.emit_state();
+        Ok(self.status())
+    }
+
+    pub fn toggle_play_pause(&self) -> Result<PlaybackStatus, SpotError> {
+        let state = self.inner.lock().state;
+        if state == PlaybackState::Playing {
+            Ok(self.pause())
+        } else {
+            self.resume()
+        }
+    }
+
+    pub fn stop(&self) -> PlaybackStatus {
+        self.engine.stop();
+        {
+            let mut m = self.inner.lock();
+            m.state = PlaybackState::Idle;
+            m.error_message = None;
+        }
+        self.persist_resume();
+        self.emit_state();
+        self.status()
+    }
+
+    pub fn seek(&self, position_ms: u64) -> Result<PlaybackStatus, SpotError> {
+        if self.inner.lock().current_index.is_none() {
+            return Err(SpotError::not_found(
+                "No track is loaded to seek.",
+                "Start playing a track first.",
+                "Select a track from your library.",
+            ));
+        }
+        self.engine.seek_ms(position_ms);
+        self.persist_resume();
+        self.emit_state();
+        Ok(self.status())
+    }
+
+    pub fn next(&self) -> Result<PlaybackStatus, SpotError> {
+        let next_idx = self.inner.lock().next_index(true);
+        match next_idx {
+            Some(idx) => self.play_index(idx, 0),
+            None => Ok(self.stop()),
+        }
+    }
+
+    pub fn previous(&self) -> Result<PlaybackStatus, SpotError> {
+        // If more than 3 seconds into track, restart track instead of jumping back
+        if self.engine.position_ms() > 3000 {
+            return self.seek(0);
+        }
+        let prev_idx = self.inner.lock().prev_index();
+        match prev_idx {
+            Some(idx) => self.play_index(idx, 0),
+            None => Ok(self.status()),
+        }
+    }
+
+    pub fn set_volume(&self, volume: f32) -> PlaybackStatus {
+        self.engine.set_volume(volume);
+        self.persist_resume();
+        self.emit_state();
+        self.status()
+    }
+
+    pub fn toggle_mute(&self) -> PlaybackStatus {
+        self.engine.set_muted(!self.engine.is_muted());
+        self.persist_resume();
+        self.emit_state();
+        self.status()
+    }
+
+    pub fn set_repeat_mode(&self, mode: RepeatMode) -> PlaybackStatus {
+        self.inner.lock().repeat_mode = mode;
+        self.persist_resume();
+        self.emit_state();
+        self.status()
+    }
+
+    pub fn set_shuffle(&self, shuffle: bool) -> PlaybackStatus {
+        self.inner.lock().shuffle = shuffle;
+        self.persist_resume();
+        self.emit_state();
+        self.status()
+    }
+
+    pub fn list_devices(&self) -> Vec<AudioDeviceDescriptor> {
+        self.engine.list_devices()
+    }
+
+    pub fn add_to_queue(&self, track_id: &str, play_next: bool) {
+        {
+            let mut m = self.inner.lock();
+            if play_next {
+                let insert_at = m.current_index.map(|i| i + 1).unwrap_or(0);
+                m.queue.insert(insert_at, track_id.to_string());
+            } else {
+                m.queue.push(track_id.to_string());
+            }
+        }
+        self.persist_queue();
+        self.emit_queue_changed();
+    }
+
+    pub fn remove_from_queue(&self, index: usize) {
+        {
+            let mut m = self.inner.lock();
+            if index < m.queue.len() {
+                m.queue.remove(index);
+                if let Some(cur) = m.current_index {
+                    if index < cur {
+                        m.current_index = Some(cur - 1);
+                    } else if index == cur {
+                        if m.queue.is_empty() {
+                            m.current_index = None;
+                        } else if cur >= m.queue.len() {
+                            m.current_index = Some(m.queue.len() - 1);
+                        }
+                    }
+                }
+            }
+        }
+        self.persist_queue();
+        self.emit_queue_changed();
+    }
+
+    pub fn reorder_queue(&self, from_index: usize, to_index: usize) {
+        {
+            let mut m = self.inner.lock();
+            if from_index < m.queue.len() && to_index < m.queue.len() && from_index != to_index {
+                let item = m.queue.remove(from_index);
+                m.queue.insert(to_index, item);
+                if let Some(cur) = m.current_index {
+                    m.current_index = if cur == from_index {
+                        Some(to_index)
+                    } else if from_index < cur && to_index >= cur {
+                        Some(cur - 1)
+                    } else if from_index > cur && to_index <= cur {
+                        Some(cur + 1)
+                    } else {
+                        Some(cur)
+                    };
+                }
+            }
+        }
+        self.persist_queue();
+        self.emit_queue_changed();
+    }
+
+    /// Clears queued Up Next tracks while preserving the currently playing/paused track cleanly.
+    pub fn clear_queue(&self) {
+        let cleared_to_empty = {
+            let mut m = self.inner.lock();
+            if let Some(cur_id) = m.current_track_id() {
+                if m.state != PlaybackState::Idle {
+                    m.queue = vec![cur_id];
+                    m.current_index = Some(0);
+                    false
+                } else {
+                    m.queue.clear();
+                    m.current_index = None;
+                    m.error_message = None;
+                    true
+                }
+            } else {
+                m.queue.clear();
+                m.current_index = None;
+                m.state = PlaybackState::Idle;
+                m.error_message = None;
+                true
+            }
+        };
+
+        if cleared_to_empty {
+            self.engine.stop();
+        }
+        self.persist_queue();
+        self.persist_resume();
+        self.emit_queue_changed();
+        if cleared_to_empty {
+            self.emit_track_changed(None);
+            self.emit_state();
+        }
+    }
+
+    /// Synchronizes live playback queue and active track against indexed tracks.
+    /// Any track deleted from the database is stripped from the queue; if the active
+    /// playing/paused track was deleted, playback stops and current_track resets to None.
+    pub fn reconcile_queue_with_db(&self) {
+        let (old_queue, prev_current_id) = {
+            let m = self.inner.lock();
+            (m.queue.clone(), m.current_track_id())
+        };
+
+        let existing_ids: std::collections::HashSet<String> = {
+            let db = self.db.lock();
+            let mut set = std::collections::HashSet::new();
+            for id in &old_queue {
+                if db.get_track_by_id(id).ok().flatten().is_some() {
+                    set.insert(id.clone());
+                }
+            }
+            if let Some(ref cur) = prev_current_id {
+                if db.get_track_by_id(cur).ok().flatten().is_some() {
+                    set.insert(cur.clone());
+                }
+            }
+            set
+        };
+
+        let new_queue: Vec<String> = old_queue
+            .iter()
+            .filter(|id| existing_ids.contains(*id))
+            .cloned()
+            .collect();
+
+        let queue_changed = new_queue != old_queue;
+        let active_removed = prev_current_id
+            .as_ref()
+            .map(|id| !existing_ids.contains(id))
+            .unwrap_or(false);
+
+        if !queue_changed && !active_removed {
+            return;
+        }
+
+        if active_removed {
+            self.engine.stop();
+        }
+
+        {
+            let mut m = self.inner.lock();
+            m.queue = new_queue;
+            if active_removed {
+                m.current_index = None;
+                m.state = PlaybackState::Idle;
+                m.error_message = None;
+                m.active_generation = m.active_generation.wrapping_add(1);
+            } else if let Some(ref cur) = prev_current_id {
+                m.current_index = m.queue.iter().position(|id| id == cur);
+            }
+        }
+
+        if queue_changed {
+            self.persist_queue();
+            self.emit_queue_changed();
+        }
+        self.persist_resume();
+        if active_removed {
+            self.emit_track_changed(None);
+            self.emit_state();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::scanner::LibraryScanner;
+    use crate::persistence::database::Database;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    fn write_wav(path: &Path) {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&(36u32 + 64).to_le_bytes());
+        buf.extend_from_slice(b"WAVEfmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&2u16.to_le_bytes());
+        buf.extend_from_slice(&44100u32.to_le_bytes());
+        buf.extend_from_slice(&(44100u32 * 4).to_le_bytes());
+        buf.extend_from_slice(&4u16.to_le_bytes());
+        buf.extend_from_slice(&16u16.to_le_bytes());
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&64u32.to_le_bytes());
+        buf.extend(vec![0u8; 64]);
+        std::fs::write(path, buf).unwrap();
+    }
+
+    #[test]
+    fn reconcile_queue_with_db_removes_deleted_tracks_and_stops_active() {
+        let root = std::env::temp_dir().join("spot_playback_reconcile_test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let f1 = root.join("One.wav");
+        let f2 = root.join("Two.wav");
+        write_wav(&f1);
+        write_wav(&f2);
+
+        let mut db = Database::open_in_memory().unwrap();
+        let src = db.add_library_source(&root).unwrap();
+        let scanner = LibraryScanner::new();
+        let out = scanner.scan_sources(&[(src.id.clone(), root.clone())], &HashMap::new(), |_| {});
+        db.apply_scan_outcome("job1", &[src.id], &out).unwrap();
+
+        let tracks = db
+            .query_tracks(&crate::persistence::library_repo::TrackQueryFilter {
+                sort_by: Some("title".to_string()),
+                order: Some("asc".to_string()),
+                availability: None,
+                source_id: None,
+                format: None,
+                favorites_only: None,
+                limit: None,
+                offset: None,
+            })
+            .unwrap();
+        let t1_id = tracks[0].id.clone();
+        let t2_id = tracks[1].id.clone();
+        let shared_db = Arc::new(Mutex::new(db));
+        let svc = PlaybackService::new(shared_db.clone());
+
+        {
+            let mut m = svc.inner.lock();
+            m.queue = vec![t1_id.clone(), t2_id.clone()];
+            m.current_index = Some(0);
+            m.state = PlaybackState::Playing;
+        }
+
+        // Delete active track t1 from library index
+        shared_db.lock().remove_track_from_library(&t1_id).unwrap();
+        svc.reconcile_queue_with_db();
+
+        let status = svc.status();
+        assert_eq!(status.state, PlaybackState::Idle);
+        assert_eq!(status.current_track_id, None);
+        assert_eq!(svc.queue_tracks().len(), 1);
+        assert_eq!(svc.queue_tracks()[0].id, t2_id);
+        assert!(svc.resume().is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn queue_model_handles_repeat_modes_and_bounds() {
+        let mut model = QueueStateModel {
+            queue: vec!["a".into(), "b".into(), "c".into()],
+            current_index: Some(2),
+            repeat_mode: RepeatMode::Off,
+            ..Default::default()
+        };
+        assert_eq!(model.next_index(false), None);
+
+        model.repeat_mode = RepeatMode::All;
+        assert_eq!(model.next_index(false), Some(0));
+
+        model.repeat_mode = RepeatMode::One;
+        model.current_index = Some(0);
+        assert_eq!(model.next_index(false), Some(0));
+        assert_eq!(model.next_index(true), Some(1)); // manual next advances past Repeat One!
+    }
+
+    #[test]
+    fn clear_queue_preserves_now_playing_and_drops_up_next() {
+        let root = std::env::temp_dir().join("spot_clear_queue_preserve_test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let f1 = root.join("One.wav");
+        let f2 = root.join("Two.wav");
+        write_wav(&f1);
+        write_wav(&f2);
+
+        let mut db = Database::open_in_memory().unwrap();
+        let src = db.add_library_source(&root).unwrap();
+        let scanner = LibraryScanner::new();
+        let out = scanner.scan_sources(&[(src.id.clone(), root.clone())], &HashMap::new(), |_| {});
+        db.apply_scan_outcome("job_clear", &[src.id], &out).unwrap();
+
+        let tracks = db
+            .query_tracks(&crate::persistence::library_repo::TrackQueryFilter {
+                sort_by: Some("title".to_string()),
+                order: Some("asc".to_string()),
+                availability: None,
+                source_id: None,
+                format: None,
+                favorites_only: None,
+                limit: None,
+                offset: None,
+            })
+            .unwrap();
+        let t1_id = tracks[0].id.clone();
+        let t2_id = tracks[1].id.clone();
+        let shared_db = Arc::new(Mutex::new(db));
+        let svc = PlaybackService::new(shared_db);
+
+        {
+            let mut m = svc.inner.lock();
+            m.queue = vec![t1_id.clone(), t2_id.clone()];
+            m.current_index = Some(0);
+            m.state = PlaybackState::Playing;
+        }
+
+        svc.clear_queue();
+
+        let status = svc.status();
+        assert_eq!(status.state, PlaybackState::Playing);
+        assert_eq!(status.current_track_id, Some(t1_id.clone()));
+        assert_eq!(svc.queue_tracks().len(), 1);
+        assert_eq!(svc.queue_tracks()[0].id, t1_id);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

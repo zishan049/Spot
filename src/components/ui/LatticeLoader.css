@@ -1,0 +1,40 @@
+.spot-lattice {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2.5px;
+  align-items: center;
+  justify-items: center;
+  vertical-align: middle;
+}
+
+.spot-lattice-dot {
+  border-radius: 9999px;
+  background: var(--accent);
+  animation: spot-lattice-pulse 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.spot-lattice-sm .spot-lattice-dot {
+  width: 3px;
+  height: 3px;
+}
+
+.spot-lattice-md .spot-lattice-dot {
+  width: 4px;
+  height: 4px;
+}
+
+.spot-lattice-lg .spot-lattice-dot {
+  width: 5.5px;
+  height: 5.5px;
+}
+
+@keyframes spot-lattice-pulse {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}

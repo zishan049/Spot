@@ -1,0 +1,256 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
+import { AppShell } from '../components/layout/AppShell';
+import { FullPlayer } from '../components/player/FullPlayer';
+import {
+  AppLoadingScreen,
+  BOOT_SETTLE_DELAY_MS,
+  BOOT_SPLASH_DURATION_MS,
+} from '../components/feedback/AppLoadingScreen';
+import { useAppStore } from '../stores/useAppStore';
+import { useLibraryStore } from '../stores/useLibraryStore';
+import { usePlayCardsStore } from '../stores/usePlayCardsStore';
+import { usePlaybackStore } from '../stores/usePlaybackStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
+import {
+  EVENTS,
+  isTauriRuntime,
+  listenTyped,
+  type PlaybackPositionPayload,
+  type ScanProgressPayload,
+  type ScanResultSummary,
+} from '../services/ipc';
+import type { PlaybackStatus, SpotError, TrackRow } from '../types';
+import { HomeView } from '../features/home/HomeView';
+import { LibraryView } from '../features/library/LibraryView';
+import { SongSpaceView } from '../features/song-space/SongSpaceView';
+import { PlayCardsView } from '../features/playcards/PlayCardsView';
+import { AddToPlayCardModal } from '../features/playcards/AddToPlayCardModal';
+import { SmartSortView } from '../features/smart-sort/SmartSortView';
+import { SettingsView } from '../features/settings/SettingsView';
+import { FirstLaunchWizard } from '../features/onboarding/FirstLaunchWizard';
+import { TrackDetailsView } from '../features/track-details/TrackDetailsView';
+
+export const App: React.FC = () => {
+  const route = useAppStore((s) => s.route);
+  const navigate = useAppStore((s) => s.navigate);
+  const openLibraryBranch = useAppStore((s) => s.openLibraryBranch);
+  const toggleSearch = useAppStore((s) => s.toggleSearch);
+  const bootstrap = useAppStore((s) => s.bootstrap);
+  const setSplashRevealStage = useAppStore((s) => s.setSplashRevealStage);
+  const loadSettings = useSettingsStore((s) => s.loadSettings);
+  const settingsLoaded = useSettingsStore((s) => s.loaded);
+  const activeTheme = useSettingsStore((s) => s.settings.theme);
+  const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
+
+  const [startupReady, setStartupReady] = useState<boolean>(() => !isTauriRuntime());
+  const [minSettleElapsed, setMinSettleElapsed] = useState<boolean>(() => !isTauriRuntime());
+  const [minSplashElapsed, setMinSplashElapsed] = useState<boolean>(() => !isTauriRuntime());
+
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) return;
+    const start = activeTheme === 'studio' ? '%23262624' : '%2322E56B';
+    const end = activeTheme === 'studio' ? '%23111111' : '%2314B852';
+    const mark = activeTheme === 'studio' ? '%23F5F5F2' : '%23FFFFFF';
+    link.href = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='${start}'/%3E%3Cstop offset='100%25' stop-color='${end}'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='256' cy='256' r='240' fill='url(%23g)'/%3E%3Cpath d='M 387.6 180 A 152 152 0 0 1 387.6 332' fill='none' stroke='${mark}' stroke-width='22' stroke-linecap='round' opacity='0.5'/%3E%3Cpath d='M 124.4 332 A 152 152 0 0 1 124.4 180' fill='none' stroke='${mark}' stroke-width='22' stroke-linecap='round' opacity='0.5'/%3E%3Cpath d='M 309.7 143 A 62 62 0 1 0 215.4 220.9' fill='none' stroke='${mark}' stroke-width='32' stroke-linecap='round'/%3E%3Cpath d='M 296.6 291.1 A 62 62 0 1 1 202.3 369' fill='none' stroke='${mark}' stroke-width='32' stroke-linecap='round'/%3E%3Ccircle cx='256' cy='256' r='24' fill='${mark}'/%3E%3C/svg%3E`;
+  }, [activeTheme]);
+
+  useEffect(() => {
+    let active = true;
+    let splashTimer: number | undefined;
+    let settleTimer: number | undefined;
+
+    if (isTauriRuntime()) {
+      settleTimer = window.setTimeout(() => {
+        if (active) setMinSettleElapsed(true);
+      }, BOOT_SETTLE_DELAY_MS);
+      splashTimer = window.setTimeout(() => {
+        if (active) setMinSplashElapsed(true);
+      }, BOOT_SPLASH_DURATION_MS);
+    }
+
+    const hydrateApp = async () => {
+      await loadSettings();
+      const prefersReducedMotion = useSettingsStore.getState().settings.reducedMotion;
+      await Promise.all([
+        bootstrap(),
+        useLibraryStore.getState().loadAll(),
+        usePlayCardsStore.getState().loadPlayCards(),
+        usePlaybackStore.getState().hydrate(),
+      ]);
+      if (active) {
+        setStartupReady(true);
+        if (prefersReducedMotion) {
+          setMinSettleElapsed(true);
+          setMinSplashElapsed(true);
+        }
+      }
+    };
+
+    void hydrateApp();
+
+    return () => {
+      active = false;
+      if (settleTimer !== undefined) window.clearTimeout(settleTimer);
+      if (splashTimer !== undefined) window.clearTimeout(splashTimer);
+    };
+  }, [loadSettings, bootstrap]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    if (reducedMotion || (startupReady && minSettleElapsed)) {
+      setSplashRevealStage('settled');
+    }
+  }, [startupReady, minSettleElapsed, reducedMotion, setSplashRevealStage]);
+
+  useEffect(() => {
+    const unsubs: Array<() => void> = [];
+    let cancelled = false;
+
+    const setupListeners = async () => {
+      const listeners = await Promise.all([
+        listenTyped<ScanProgressPayload>(EVENTS.SCAN_PROGRESS, (p) => {
+          useLibraryStore.getState().handleScanProgress(p);
+        }),
+        listenTyped<ScanResultSummary>(EVENTS.SCAN_COMPLETED, (s) => {
+          void useLibraryStore.getState().handleScanCompleted(s);
+        }),
+        listenTyped<SpotError>(EVENTS.SCAN_FAILED, (e) => {
+          useLibraryStore.getState().handleScanFailed(e);
+        }),
+        listenTyped<{ reason: string }>(EVENTS.LIBRARY_CHANGED, () => {
+          void useLibraryStore.getState().loadAll();
+          void usePlayCardsStore.getState().loadPlayCards();
+        }),
+        listenTyped<PlaybackStatus>(EVENTS.PLAYBACK_STATE, (status) => {
+          usePlaybackStore.getState().handleStatusEvent(status);
+        }),
+        listenTyped<TrackRow | null>(EVENTS.PLAYBACK_TRACK_CHANGED, (track) => {
+          usePlaybackStore.getState().handleTrackChangedEvent(track);
+        }),
+        listenTyped<PlaybackPositionPayload>(EVENTS.PLAYBACK_POSITION, (pos) => {
+          usePlaybackStore.getState().handlePositionEvent(pos);
+        }),
+        listenTyped<TrackRow[]>(EVENTS.QUEUE_CHANGED, (tracks) => {
+          usePlaybackStore.getState().handleQueueChangedEvent(tracks);
+        }),
+      ]);
+
+      if (cancelled) {
+        listeners.forEach((u) => u());
+      } else {
+        unsubs.push(...listeners);
+      }
+    };
+
+    void setupListeners();
+    return () => {
+      cancelled = true;
+      for (const u of unsubs) u();
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+      const insideInteractiveWidget =
+        typeof (target as { closest?: unknown })?.closest === 'function' &&
+        Boolean(
+          (target as Element).closest(
+            '[role="slider"], [role="menu"], [role="listbox"], [role="dialog"]'
+          )
+        );
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        toggleSearch();
+      } else if (e.altKey && e.key === '1') {
+        e.preventDefault();
+        navigate('home');
+      } else if (e.altKey && e.key === '3') {
+        e.preventDefault();
+        openLibraryBranch('tracks');
+      } else if (e.altKey && e.key === '4') {
+        e.preventDefault();
+        navigate('playcards');
+      } else if (e.altKey && e.key === '5') {
+        e.preventDefault();
+        openLibraryBranch('queue');
+      } else if (e.key === 'MediaPlayPause') {
+        e.preventDefault();
+        void usePlaybackStore.getState().togglePlayPause();
+      } else if (e.key === 'MediaTrackNext') {
+        e.preventDefault();
+        void usePlaybackStore.getState().next();
+      } else if (e.key === 'MediaTrackPrevious') {
+        e.preventDefault();
+        void usePlaybackStore.getState().previous();
+      } else if (!isTyping && e.code === 'Space') {
+        e.preventDefault();
+        void usePlaybackStore.getState().togglePlayPause();
+      } else if (!isTyping && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        void usePlaybackStore.getState().toggleMute();
+      } else if (
+        !isTyping &&
+        !insideInteractiveWidget &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !useAppStore.getState().isFullPlayerOpen &&
+        e.key === 'ArrowUp'
+      ) {
+        e.preventDefault();
+        useAppStore.getState().showMiniPlayer();
+      } else if (
+        !isTyping &&
+        !insideInteractiveWidget &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !useAppStore.getState().isFullPlayerOpen &&
+        e.key === 'ArrowDown'
+      ) {
+        e.preventDefault();
+        useAppStore.getState().hideMiniPlayer();
+      } else if (e.key === 'Escape' && useAppStore.getState().isFullPlayerOpen) {
+        useAppStore.getState().setFullPlayerOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [navigate, openLibraryBranch, toggleSearch]);
+
+  const showBootSplash = isTauriRuntime() && (!startupReady || !minSplashElapsed);
+
+  return (
+    <>
+      <AppShell>
+        {route === 'home' && <HomeView />}
+        {route === 'library' && <LibraryView />}
+        {route === 'playcards' && <PlayCardsView />}
+        {route === 'song-space' && <SongSpaceView />}
+        {route === 'smart-sort' && <SmartSortView />}
+        {route === 'settings' && <SettingsView />}
+        {route === 'track-details' && <TrackDetailsView />}
+      </AppShell>
+      <FullPlayer />
+      <AddToPlayCardModal />
+      {settingsLoaded && !showBootSplash && <FirstLaunchWizard />}
+      <AnimatePresence>
+        {showBootSplash && <AppLoadingScreen />}
+      </AnimatePresence>
+    </>
+  );
+};
+
+export default App;

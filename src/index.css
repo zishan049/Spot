@@ -1,0 +1,375 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--text-primary);
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+}
+
+/* ── Specular Glassmorphism (placed in @layer components so utility classes like fixed/absolute always win) ── */
+@layer components {
+  .glass-card {
+    background: var(--glass-bg);
+    backdrop-filter: blur(11px) saturate(155%);
+    -webkit-backdrop-filter: blur(11px) saturate(155%);
+    border-radius: 20px;
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    position: relative;
+    overflow: hidden;
+    transition:
+      background-color 0.22s var(--motion-ease),
+      border-color 0.22s var(--motion-ease),
+      box-shadow 0.22s var(--motion-ease),
+      transform 0.22s var(--motion-ease);
+  }
+
+  .glass-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      var(--glass-shine-top),
+      transparent
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .glass-card::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 100%;
+    background: linear-gradient(
+      180deg,
+      var(--glass-shine-left),
+      transparent,
+      rgba(255, 255, 255, 0.08)
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Dedicated Specular Liquid-Glass Splash Frame derived from .glass-card tokens */
+  .spot-splash-glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(11px) saturate(155%);
+    -webkit-backdrop-filter: blur(11px) saturate(155%);
+    border-radius: 20px;
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      var(--glass-shadow),
+      inset 0 1px 0 var(--glass-shine-top);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .spot-splash-glass::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      var(--glass-shine-top),
+      transparent
+    );
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .spot-splash-glass::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 100%;
+    background: linear-gradient(
+      180deg,
+      var(--glass-shine-left),
+      transparent,
+      rgba(255, 255, 255, 0.08)
+    );
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .glass-card-interactive:hover {
+    background: var(--glass-bg-hover);
+    border-color: var(--border-strong);
+    transform: translateY(-2px);
+  }
+
+  [data-theme="music"] .glass-card-interactive:hover {
+    border-color: rgba(30, 215, 96, 0.42);
+  }
+
+  .glass-panel {
+    background: var(--glass-panel-bg);
+    backdrop-filter: blur(14px) saturate(165%);
+    -webkit-backdrop-filter: blur(14px) saturate(165%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .glass-panel::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      var(--glass-shine-top),
+      transparent
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .glass-panel::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 100%;
+    background: linear-gradient(
+      180deg,
+      var(--glass-shine-left),
+      transparent,
+      rgba(255, 255, 255, 0.08)
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Transparent Floating Liquid-Glass Dock Player */
+  .glass-player {
+    background: var(--glass-player-bg);
+    backdrop-filter: blur(11px) saturate(155%);
+    -webkit-backdrop-filter: blur(11px) saturate(155%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-player-shadow);
+    position: relative;
+    overflow: visible;
+    transition:
+      background-color 0.25s var(--motion-ease),
+      border-color 0.25s var(--motion-ease),
+      box-shadow 0.25s var(--motion-ease);
+  }
+
+  /* High-count grid card surface: translucent glass look without heavy per-card backdrop-filter glitches during scroll */
+  .library-tile {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 18px;
+    box-shadow: var(--glass-shadow);
+    position: relative;
+    overflow: hidden;
+    contain: layout style paint;
+    transition:
+      background-color 0.15s var(--motion-ease),
+      border-color 0.15s var(--motion-ease);
+  }
+
+  .library-tile::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      var(--glass-shine-top),
+      transparent
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .library-tile::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 100%;
+    background: linear-gradient(
+      180deg,
+      var(--glass-shine-left),
+      transparent,
+      rgba(255, 255, 255, 0.08)
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .library-tile:hover {
+    background: var(--glass-bg-hover);
+    border-color: var(--border-strong);
+  }
+
+  [data-theme="music"] .library-tile:hover {
+    border-color: rgba(30, 215, 96, 0.42);
+  }
+
+  .glass-player::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 10%;
+    right: 10%;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--glass-shine-top) 35%,
+      var(--accent) 50%,
+      var(--glass-shine-top) 65%,
+      transparent 100%
+    );
+    opacity: 0.78;
+    pointer-events: none;
+  }
+
+  .glass-pill {
+    background: var(--glass-pill-bg);
+    backdrop-filter: blur(11px) saturate(155%);
+    -webkit-backdrop-filter: blur(11px) saturate(155%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    position: relative;
+  }
+
+  .glass-btn {
+    background: var(--glass-pill-bg);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      0 6px 18px rgba(0, 0, 0, 0.14),
+      inset 0 1px 0 var(--glass-shine-top),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+    position: relative;
+    overflow: hidden;
+    transition:
+      background-color 0.22s var(--motion-ease),
+      border-color 0.22s var(--motion-ease),
+      box-shadow 0.22s var(--motion-ease),
+      color 0.22s var(--motion-ease),
+      transform 0.22s var(--motion-ease);
+  }
+
+  .glass-btn:hover {
+    background: var(--glass-bg-hover);
+    border-color: var(--border-strong);
+    box-shadow:
+      0 10px 24px rgba(0, 0, 0, 0.2),
+      inset 0 1px 0 var(--glass-shine-top);
+    transform: translateY(-1px);
+  }
+
+  .glass-btn:active {
+    transform: scale(0.97);
+  }
+}
+
+/* Tactile framed primary CTA inspired by SpotAndroidUI.svg in Studio mode */
+[data-theme="studio"] .spot-cta-primary {
+  box-shadow:
+    0 0 0 3px var(--bg-paper),
+    0 0 0 4px var(--border-default),
+    0 4px 12px rgba(17, 17, 17, 0.12);
+}
+
+[data-theme="music"] .spot-cta-primary {
+  box-shadow: 0 6px 20px -4px rgba(30, 215, 96, 0.42);
+}
+
+@keyframes spot-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+[data-radix-popper-content-wrapper] [role="menu"] {
+  animation: spot-pop-in 160ms var(--motion-ease);
+}
+
+/* Theme-aware custom scrollbars */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
