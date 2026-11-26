@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { AppShell } from '../components/layout/AppShell';
 import { FullPlayer } from '../components/player/FullPlayer';
+import { UpdateNotice } from '../components/feedback/UpdateNotice';
 import {
   AppLoadingScreen,
   BOOT_SETTLE_DELAY_MS,
@@ -12,6 +13,8 @@ import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlayCardsStore } from '../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { useUpdaterStore } from '../stores/useUpdaterStore';
+import { hydrateStoresFromSettings } from '../stores/hydratePreferences';
 import {
   EVENTS,
   isTauriRuntime,
@@ -42,6 +45,8 @@ export const App: React.FC = () => {
   const settingsLoaded = useSettingsStore((s) => s.loaded);
   const activeTheme = useSettingsStore((s) => s.settings.theme);
   const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
+  const autoCheckUpdates = useSettingsStore((s) => s.settings.autoCheckUpdates);
+  const hasAutoCheckedUpdatesRef = useRef(false);
 
   const [startupReady, setStartupReady] = useState<boolean>(() => !isTauriRuntime());
   const [minSettleElapsed, setMinSettleElapsed] = useState<boolean>(() => !isTauriRuntime());
@@ -71,13 +76,17 @@ export const App: React.FC = () => {
     }
 
     const hydrateApp = async () => {
-      await loadSettings();
-      const prefersReducedMotion = useSettingsStore.getState().settings.reducedMotion;
+      const loadedSettings = await loadSettings();
+      if (isTauriRuntime() && active) {
+        hydrateStoresFromSettings(loadedSettings);
+      }
+      const prefersReducedMotion = loadedSettings.reducedMotion;
       await Promise.all([
         bootstrap(),
         useLibraryStore.getState().loadAll(),
         usePlayCardsStore.getState().loadPlayCards(),
         usePlaybackStore.getState().hydrate(),
+        useUpdaterStore.getState().initVersion(),
       ]);
       if (active) {
         setStartupReady(true);
@@ -103,6 +112,15 @@ export const App: React.FC = () => {
       setSplashRevealStage('settled');
     }
   }, [startupReady, minSettleElapsed, reducedMotion, setSplashRevealStage]);
+
+  useEffect(() => {
+    if (hasAutoCheckedUpdatesRef.current) return;
+    if (!isTauriRuntime() || !settingsLoaded || !startupReady || !minSplashElapsed) return;
+    hasAutoCheckedUpdatesRef.current = true;
+    if (autoCheckUpdates) {
+      void useUpdaterStore.getState().checkForUpdates(true);
+    }
+  }, [autoCheckUpdates, minSplashElapsed, settingsLoaded, startupReady]);
 
   useEffect(() => {
     const unsubs: Array<() => void> = [];
@@ -245,6 +263,7 @@ export const App: React.FC = () => {
       </AppShell>
       <FullPlayer />
       <AddToPlayCardModal />
+      <UpdateNotice />
       {settingsLoaded && !showBootSplash && <FirstLaunchWizard />}
       <AnimatePresence>
         {showBootSplash && <AppLoadingScreen />}

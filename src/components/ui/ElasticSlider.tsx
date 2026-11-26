@@ -232,7 +232,7 @@ export const ElasticSlider: React.FC<ElasticSliderProps> = ({
           />
         </motion.div>
 
-        {/* Independent crisp circular thumb (never squished by track transformations) */}
+        {/* Independent crisp circular thumb in active theme color (Music Green / Studio Black) */}
         <motion.div
           aria-hidden="true"
           animate={{
@@ -241,7 +241,7 @@ export const ElasticSlider: React.FC<ElasticSliderProps> = ({
           }}
           transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
           style={{ left: `${percentage}%` }}
-          className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[var(--text-primary)] border-2 border-[var(--accent)] shadow-md"
+          className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[var(--accent)] border-2 border-[var(--accent)] shadow-[0_0_8px_var(--accent-glow)]"
         />
       </div>
 

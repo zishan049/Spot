@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
+import { buildContextQueueFromTrack } from '../../utils/queue';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
 import { AudioFormatBadge } from '../../components/badges/AudioFormatBadge';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
@@ -375,7 +376,12 @@ export const PlayCardsView: React.FC = () => {
                     >
                       <button
                         type="button"
-                        onClick={() => void playTrack(track, selectedTracks)}
+                        onClick={() =>
+                          void playTrack(
+                            track,
+                            buildContextQueueFromTrack(selectedTracks, track)
+                          )
+                        }
                         className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                       >
                         <span className="w-5 text-xs font-mono-tech text-[var(--text-muted)] text-center">

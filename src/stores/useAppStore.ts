@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { appCommands, isTauriRuntime } from '../services/ipc';
+import { useSettingsStore } from './useSettingsStore';
 import {
   toSpotError,
+  type AppSettings,
   type LibraryStats,
   type SpotError,
   type SystemHealth,
@@ -27,6 +29,42 @@ export type LibraryTab =
 export type RightPanelMode = 'closed' | 'queue' | 'track-details' | 'history';
 export type MiniPlayerOverride = 'auto' | 'shown' | 'hidden';
 export type SplashRevealStage = 'holding' | 'settled';
+export type FullPlayerTab = 'queue' | 'lyrics' | 'credits' | 'details';
+
+const VALID_ROUTES = new Set<AppRoute>([
+  'home',
+  'library',
+  'playcards',
+  'song-space',
+  'smart-sort',
+  'settings',
+  'track-details',
+]);
+
+const VALID_LIBRARY_TABS = new Set<LibraryTab>([
+  'tracks',
+  'favorites',
+  'albums',
+  'artists',
+  'queue',
+  'unavailable',
+]);
+
+const VALID_RIGHT_PANELS = new Set<RightPanelMode>([
+  'closed',
+  'queue',
+  'track-details',
+  'history',
+]);
+
+const VALID_MINI_OVERRIDES = new Set<MiniPlayerOverride>(['auto', 'shown', 'hidden']);
+const VALID_FULL_TABS = new Set<FullPlayerTab>(['queue', 'lyrics', 'credits', 'details']);
+
+function persistUiPref(patch: Partial<AppSettings>, delayMs = 80) {
+  const settingsState = useSettingsStore.getState();
+  if (!settingsState.loaded) return;
+  settingsState.scheduleUpdateSettings(patch, delayMs);
+}
 
 interface AppState {
   route: AppRoute;
@@ -38,6 +76,7 @@ interface AppState {
   selectedTrackId: string | null;
   selectedPlayCardId: string | null;
   isFullPlayerOpen: boolean;
+  fullPlayerTab: FullPlayerTab;
   isSearchOpen: boolean;
   miniPlayerOverride: MiniPlayerOverride;
   splashRevealStage: SplashRevealStage;
@@ -64,6 +103,8 @@ interface AppState {
   setRightPanelWidth: (width: number) => void;
   resizeRightPanelBy: (deltaX: number) => void;
   setFullPlayerOpen: (open: boolean) => void;
+  setFullPlayerTab: (tab: FullPlayerTab) => void;
+  hydrateFromSettings: (settings: AppSettings) => void;
   bootstrap: () => Promise<void>;
 }
 
@@ -88,6 +129,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedTrackId: null,
   selectedPlayCardId: null,
   isFullPlayerOpen: false,
+  fullPlayerTab: 'queue',
   isSearchOpen: false,
   miniPlayerOverride: 'auto',
   splashRevealStage: isTauriRuntime() ? 'holding' : 'settled',
@@ -96,59 +138,136 @@ export const useAppStore = create<AppState>((set, get) => ({
   health: null,
   bootstrapError: null,
 
-  navigate: (route) => set({ route, isFullPlayerOpen: false }),
+  navigate: (route) => {
+    set({ route, isFullPlayerOpen: false });
+    if (route !== 'track-details') {
+      persistUiPref({ activeRoute: route });
+    }
+  },
 
-  setLibraryTab: (libraryTab) => set({ libraryTab }),
+  setLibraryTab: (libraryTab) => {
+    set({ libraryTab });
+    persistUiPref({ defaultLibraryView: libraryTab });
+  },
 
-  openLibraryBranch: (libraryTab) =>
+  openLibraryBranch: (libraryTab) => {
     set({
       route: 'library',
       libraryTab,
       isFullPlayerOpen: false,
-    }),
+    });
+    persistUiPref({ activeRoute: 'library', defaultLibraryView: libraryTab });
+  },
 
   openSearch: () => set({ isSearchOpen: true }),
   closeSearch: () => set({ isSearchOpen: false }),
   toggleSearch: () => set((s) => ({ isSearchOpen: !s.isSearchOpen })),
 
-  showMiniPlayer: () => set({ miniPlayerOverride: 'shown' }),
-  hideMiniPlayer: () => set({ miniPlayerOverride: 'hidden' }),
-  resetMiniPlayerOverride: () => set({ miniPlayerOverride: 'auto' }),
+  showMiniPlayer: () => {
+    set({ miniPlayerOverride: 'shown' });
+    persistUiPref({ miniPlayerOverride: 'shown' });
+  },
+
+  hideMiniPlayer: () => {
+    set({ miniPlayerOverride: 'hidden' });
+    persistUiPref({ miniPlayerOverride: 'hidden' });
+  },
+
+  resetMiniPlayerOverride: () => {
+    if (get().miniPlayerOverride === 'auto') return;
+    set({ miniPlayerOverride: 'auto' });
+    persistUiPref({ miniPlayerOverride: 'auto' });
+  },
+
   setSplashRevealStage: (splashRevealStage) => set({ splashRevealStage }),
 
-  openTrackDetails: (trackId) =>
+  openTrackDetails: (trackId) => {
     set({
       selectedTrackId: trackId,
       rightPanel: 'track-details',
-    }),
-
-  setRightPanel: (mode) => set({ rightPanel: mode }),
-
-  toggleRightPanel: (mode) => {
-    const current = get().rightPanel;
-    set({ rightPanel: current === mode ? 'closed' : mode });
+    });
+    persistUiPref({ rightPanel: 'track-details' });
   },
 
-  setSidebarWidth: (width) =>
-    set({ sidebarWidth: Math.max(196, Math.min(340, width)) }),
+  setRightPanel: (mode) => {
+    set({ rightPanel: mode });
+    persistUiPref({ rightPanel: mode });
+  },
 
-  resizeSidebarBy: (deltaX) =>
-    set((s) => ({
-      sidebarWidth: Math.max(196, Math.min(340, s.sidebarWidth + deltaX)),
-    })),
+  toggleRightPanel: (mode) => {
+    const nextMode = get().rightPanel === mode ? 'closed' : mode;
+    set({ rightPanel: nextMode });
+    persistUiPref({ rightPanel: nextMode });
+  },
 
-  toggleSidebarCollapsed: () =>
-    set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  setSidebarWidth: (width) => {
+    const clamped = Math.max(196, Math.min(340, Math.round(width)));
+    set({ sidebarWidth: clamped });
+    persistUiPref({ sidebarWidth: clamped }, 240);
+  },
 
-  setRightPanelWidth: (width) =>
-    set({ rightPanelWidth: Math.max(268, Math.min(480, width)) }),
+  resizeSidebarBy: (deltaX) => {
+    const clamped = Math.max(196, Math.min(340, Math.round(get().sidebarWidth + deltaX)));
+    set({ sidebarWidth: clamped });
+    persistUiPref({ sidebarWidth: clamped }, 240);
+  },
 
-  resizeRightPanelBy: (deltaX) =>
-    set((s) => ({
-      rightPanelWidth: Math.max(268, Math.min(480, s.rightPanelWidth + deltaX)),
-    })),
+  toggleSidebarCollapsed: () => {
+    const next = !get().sidebarCollapsed;
+    set({ sidebarCollapsed: next });
+    persistUiPref({ sidebarCollapsed: next });
+  },
+
+  setRightPanelWidth: (width) => {
+    const clamped = Math.max(268, Math.min(480, Math.round(width)));
+    set({ rightPanelWidth: clamped });
+    persistUiPref({ rightPanelWidth: clamped }, 240);
+  },
+
+  resizeRightPanelBy: (deltaX) => {
+    const clamped = Math.max(268, Math.min(480, Math.round(get().rightPanelWidth + deltaX)));
+    set({ rightPanelWidth: clamped });
+    persistUiPref({ rightPanelWidth: clamped }, 240);
+  },
 
   setFullPlayerOpen: (open) => set({ isFullPlayerOpen: open }),
+
+  setFullPlayerTab: (fullPlayerTab) => {
+    set({ fullPlayerTab });
+    persistUiPref({ fullPlayerTab });
+  },
+
+  hydrateFromSettings: (settings) => {
+    const parsedRoute = VALID_ROUTES.has(settings.activeRoute as AppRoute)
+      ? (settings.activeRoute as AppRoute)
+      : 'home';
+    const route = parsedRoute === 'track-details' ? 'library' : parsedRoute;
+    const libraryTab = VALID_LIBRARY_TABS.has(settings.defaultLibraryView as LibraryTab)
+      ? (settings.defaultLibraryView as LibraryTab)
+      : 'tracks';
+    const rightPanel = VALID_RIGHT_PANELS.has(settings.rightPanel as RightPanelMode)
+      ? (settings.rightPanel as RightPanelMode)
+      : 'closed';
+    const miniPlayerOverride = VALID_MINI_OVERRIDES.has(
+      settings.miniPlayerOverride as MiniPlayerOverride
+    )
+      ? (settings.miniPlayerOverride as MiniPlayerOverride)
+      : 'auto';
+    const fullPlayerTab = VALID_FULL_TABS.has(settings.fullPlayerTab as FullPlayerTab)
+      ? (settings.fullPlayerTab as FullPlayerTab)
+      : 'queue';
+
+    set({
+      route,
+      libraryTab,
+      rightPanel,
+      sidebarWidth: Math.max(196, Math.min(340, settings.sidebarWidth || 236)),
+      sidebarCollapsed: Boolean(settings.sidebarCollapsed),
+      rightPanelWidth: Math.max(268, Math.min(480, settings.rightPanelWidth || 340)),
+      miniPlayerOverride,
+      fullPlayerTab,
+    });
+  },
 
   bootstrap: async () => {
     set({ isInitializing: true, bootstrapError: null });

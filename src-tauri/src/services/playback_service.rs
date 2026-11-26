@@ -19,6 +19,7 @@ use tauri::{AppHandle, Emitter};
 #[derive(Debug, Clone)]
 pub struct QueueStateModel {
     pub queue: Vec<String>,
+    pub queue_explicit: Vec<bool>,
     pub current_index: Option<usize>,
     pub state: PlaybackState,
     pub repeat_mode: RepeatMode,
@@ -31,6 +32,7 @@ impl Default for QueueStateModel {
     fn default() -> Self {
         Self {
             queue: Vec::new(),
+            queue_explicit: Vec::new(),
             current_index: None,
             state: PlaybackState::Idle,
             repeat_mode: RepeatMode::Off,
@@ -42,6 +44,43 @@ impl Default for QueueStateModel {
 }
 
 impl QueueStateModel {
+    pub fn sync_explicit_len(&mut self) {
+        self.queue_explicit.resize(self.queue.len(), false);
+    }
+
+    pub fn set_queue_with_explicit(
+        &mut self,
+        items: Vec<(String, bool)>,
+        current_index: Option<usize>,
+    ) {
+        self.queue.clear();
+        self.queue_explicit.clear();
+        for (id, exp) in items {
+            self.queue.push(id);
+            self.queue_explicit.push(exp);
+        }
+        self.current_index = current_index;
+    }
+
+    pub fn extract_preserved_explicit(&self, exclude_track_id: &str) -> Vec<String> {
+        let start = self.current_index.map(|i| i + 1).unwrap_or(0);
+        let mut out = Vec::new();
+        for (idx, id) in self.queue.iter().enumerate().skip(start) {
+            if self.queue_explicit.get(idx).copied().unwrap_or(false) && id != exclude_track_id {
+                out.push(id.clone());
+            }
+        }
+        out
+    }
+
+    pub fn explicit_indices(&self) -> Vec<usize> {
+        self.queue_explicit
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, &exp)| if exp { Some(idx) } else { None })
+            .collect()
+    }
+
     pub fn current_track_id(&self) -> Option<String> {
         self.current_index
             .and_then(|idx| self.queue.get(idx).cloned())
@@ -123,8 +162,12 @@ impl PlaybackService {
                 .and_then(|tid| initial_queue.iter().position(|q| q == tid))
         });
 
+        let mut initial_explicit = resume.queue_explicit.clone();
+        initial_explicit.resize(initial_queue.len(), false);
+
         let model = QueueStateModel {
             queue: initial_queue,
+            queue_explicit: initial_explicit,
             current_index: initial_index,
             state: if initial_index.is_some() {
                 PlaybackState::Paused
@@ -182,6 +225,7 @@ impl PlaybackService {
             repeat_mode: model.repeat_mode,
             shuffle: model.shuffle,
             queue_index: model.current_index,
+            queue_explicit: model.queue_explicit.clone(),
         };
         let guard = self.db.lock();
         let _ = guard.save_playback_resume_state(&state);
@@ -324,6 +368,8 @@ impl PlaybackService {
         PlaybackStatus {
             state: m.state,
             current_track_id: m.current_track_id(),
+            queue_index: m.current_index,
+            explicit_queue_indices: m.explicit_indices(),
             position_ms: self.engine.position_ms(),
             duration_ms: fallback_dur,
             volume: self.engine.volume(),
@@ -349,33 +395,54 @@ impl PlaybackService {
         track_id: &str,
         queue_track_ids: Option<Vec<String>>,
     ) -> Result<PlaybackStatus, SpotError> {
-        if let Some(new_q) = queue_track_ids {
-            let idx = new_q.iter().position(|id| id == track_id).unwrap_or(0);
-            {
-                let mut m = self.inner.lock();
-                m.queue = new_q;
-                m.current_index = Some(idx);
-            }
-            self.persist_queue();
-            self.emit_queue_changed();
-            self.play_index(idx, 0)
-        } else {
-            let existing_idx = {
-                let mut m = self.inner.lock();
-                if let Some(idx) = m.queue.iter().position(|id| id == track_id) {
-                    m.current_index = Some(idx);
-                    idx
+        let active_idx = {
+            let mut m = self.inner.lock();
+            m.sync_explicit_len();
+            let preserved_explicit = m.extract_preserved_explicit(track_id);
+
+            let (combined, idx) = if let Some(new_q) = queue_track_ids {
+                if let Some(pos) = new_q.iter().position(|id| id == track_id) {
+                    let mut items = Vec::with_capacity(new_q.len() + preserved_explicit.len());
+                    for id in &new_q[..pos] {
+                        items.push((id.clone(), false));
+                    }
+                    let cur_idx = items.len();
+                    items.push((track_id.to_string(), false));
+                    for id in preserved_explicit {
+                        items.push((id, true));
+                    }
+                    for id in &new_q[pos + 1..] {
+                        items.push((id.clone(), false));
+                    }
+                    (items, cur_idx)
                 } else {
-                    let insert_at = m.current_index.map(|i| i + 1).unwrap_or(m.queue.len());
-                    m.queue.insert(insert_at, track_id.to_string());
-                    m.current_index = Some(insert_at);
-                    insert_at
+                    let mut items = Vec::with_capacity(1 + preserved_explicit.len() + new_q.len());
+                    items.push((track_id.to_string(), false));
+                    for id in preserved_explicit {
+                        items.push((id, true));
+                    }
+                    for id in new_q {
+                        items.push((id, false));
+                    }
+                    (items, 0)
                 }
+            } else {
+                let mut items = Vec::with_capacity(1 + preserved_explicit.len());
+                items.push((track_id.to_string(), false));
+                for id in preserved_explicit {
+                    items.push((id, true));
+                }
+                (items, 0)
             };
-            self.persist_queue();
-            self.emit_queue_changed();
-            self.play_index(existing_idx, 0)
-        }
+
+            m.set_queue_with_explicit(combined, Some(idx));
+            idx
+        };
+
+        self.persist_queue();
+        self.persist_resume();
+        self.emit_queue_changed();
+        self.play_index(active_idx, 0)
     }
 
     pub fn play_index(&self, index: usize, start_pos_ms: u64) -> Result<PlaybackStatus, SpotError> {
@@ -388,7 +455,9 @@ impl PlaybackService {
                     "Select another track from your library.",
                 ));
             }
+            m.sync_explicit_len();
             m.current_index = Some(index);
+            m.queue_explicit[index] = false;
             m.queue[index].clone()
         };
 
@@ -610,22 +679,36 @@ impl PlaybackService {
     pub fn add_to_queue(&self, track_id: &str, play_next: bool) {
         {
             let mut m = self.inner.lock();
+            m.sync_explicit_len();
             if play_next {
-                let insert_at = m.current_index.map(|i| i + 1).unwrap_or(0);
+                let insert_at = m.current_index.map(|i| (i + 1).min(m.queue.len())).unwrap_or(0);
                 m.queue.insert(insert_at, track_id.to_string());
+                m.queue_explicit.insert(insert_at, true);
+            } else if let Some(cur) = m.current_index {
+                let mut insert_at = (cur + 1).min(m.queue.len());
+                while insert_at < m.queue.len() && m.queue_explicit[insert_at] {
+                    insert_at += 1;
+                }
+                m.queue.insert(insert_at, track_id.to_string());
+                m.queue_explicit.insert(insert_at, true);
             } else {
                 m.queue.push(track_id.to_string());
+                m.queue_explicit.push(true);
             }
         }
         self.persist_queue();
+        self.persist_resume();
         self.emit_queue_changed();
+        self.emit_state();
     }
 
     pub fn remove_from_queue(&self, index: usize) {
         {
             let mut m = self.inner.lock();
+            m.sync_explicit_len();
             if index < m.queue.len() {
                 m.queue.remove(index);
+                m.queue_explicit.remove(index);
                 if let Some(cur) = m.current_index {
                     if index < cur {
                         m.current_index = Some(cur - 1);
@@ -640,15 +723,20 @@ impl PlaybackService {
             }
         }
         self.persist_queue();
+        self.persist_resume();
         self.emit_queue_changed();
+        self.emit_state();
     }
 
     pub fn reorder_queue(&self, from_index: usize, to_index: usize) {
         {
             let mut m = self.inner.lock();
+            m.sync_explicit_len();
             if from_index < m.queue.len() && to_index < m.queue.len() && from_index != to_index {
                 let item = m.queue.remove(from_index);
+                let exp = m.queue_explicit.remove(from_index);
                 m.queue.insert(to_index, item);
+                m.queue_explicit.insert(to_index, exp);
                 if let Some(cur) = m.current_index {
                     m.current_index = if cur == from_index {
                         Some(to_index)
@@ -663,7 +751,9 @@ impl PlaybackService {
             }
         }
         self.persist_queue();
+        self.persist_resume();
         self.emit_queue_changed();
+        self.emit_state();
     }
 
     /// Clears queued Up Next tracks while preserving the currently playing/paused track cleanly.
@@ -673,16 +763,19 @@ impl PlaybackService {
             if let Some(cur_id) = m.current_track_id() {
                 if m.state != PlaybackState::Idle {
                     m.queue = vec![cur_id];
+                    m.queue_explicit = vec![false];
                     m.current_index = Some(0);
                     false
                 } else {
                     m.queue.clear();
+                    m.queue_explicit.clear();
                     m.current_index = None;
                     m.error_message = None;
                     true
                 }
             } else {
                 m.queue.clear();
+                m.queue_explicit.clear();
                 m.current_index = None;
                 m.state = PlaybackState::Idle;
                 m.error_message = None;
@@ -698,8 +791,8 @@ impl PlaybackService {
         self.emit_queue_changed();
         if cleared_to_empty {
             self.emit_track_changed(None);
-            self.emit_state();
         }
+        self.emit_state();
     }
 
     /// Synchronizes live playback queue and active track against indexed tracks.
@@ -749,14 +842,26 @@ impl PlaybackService {
 
         {
             let mut m = self.inner.lock();
-            m.queue = new_queue;
+            m.sync_explicit_len();
+            let old_cur_idx = m.current_index;
+            let mut paired = Vec::with_capacity(new_queue.len());
+            let mut new_cur_idx = None;
+            for (idx, id) in m.queue.iter().enumerate() {
+                if existing_ids.contains(id) {
+                    if old_cur_idx == Some(idx) {
+                        new_cur_idx = Some(paired.len());
+                    }
+                    let exp = m.queue_explicit.get(idx).copied().unwrap_or(false);
+                    paired.push((id.clone(), exp));
+                }
+            }
             if active_removed {
-                m.current_index = None;
+                m.set_queue_with_explicit(paired, None);
                 m.state = PlaybackState::Idle;
                 m.error_message = None;
                 m.active_generation = m.active_generation.wrapping_add(1);
-            } else if let Some(ref cur) = prev_current_id {
-                m.current_index = m.queue.iter().position(|id| id == cur);
+            } else {
+                m.set_queue_with_explicit(paired, new_cur_idx);
             }
         }
 
@@ -767,6 +872,8 @@ impl PlaybackService {
         self.persist_resume();
         if active_removed {
             self.emit_track_changed(None);
+        }
+        if queue_changed || active_removed {
             self.emit_state();
         }
     }
@@ -916,8 +1023,80 @@ mod tests {
         let status = svc.status();
         assert_eq!(status.state, PlaybackState::Playing);
         assert_eq!(status.current_track_id, Some(t1_id.clone()));
+        assert_eq!(status.queue_index, Some(0));
+        assert!(status.explicit_queue_indices.is_empty());
         assert_eq!(svc.queue_tracks().len(), 1);
         assert_eq!(svc.queue_tracks()[0].id, t1_id);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn priority_explicit_queue_stays_ahead_of_context_and_exposes_exact_index() {
+        let root = std::env::temp_dir().join("spot_priority_queue_context_test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let f1 = root.join("01_Alpha.wav");
+        let f2 = root.join("02_Beta.wav");
+        let f3 = root.join("03_Gamma.wav");
+        let f4 = root.join("04_Delta.wav");
+        write_wav(&f1);
+        write_wav(&f2);
+        write_wav(&f3);
+        write_wav(&f4);
+
+        let mut db = Database::open_in_memory().unwrap();
+        let src = db.add_library_source(&root).unwrap();
+        let scanner = LibraryScanner::new();
+        let out = scanner.scan_sources(&[(src.id.clone(), root.clone())], &HashMap::new(), |_| {});
+        db.apply_scan_outcome("job_prio", &[src.id], &out).unwrap();
+
+        let tracks = db
+            .query_tracks(&crate::persistence::library_repo::TrackQueryFilter {
+                sort_by: Some("title".to_string()),
+                order: Some("asc".to_string()),
+                availability: None,
+                source_id: None,
+                format: None,
+                favorites_only: None,
+                limit: None,
+                offset: None,
+            })
+            .unwrap();
+        let id1 = tracks[0].id.clone();
+        let id2 = tracks[1].id.clone();
+        let id3 = tracks[2].id.clone();
+        let id4 = tracks[3].id.clone();
+
+        let shared_db = Arc::new(Mutex::new(db));
+        let svc = PlaybackService::new(shared_db);
+
+        // Start context playback on [id1, id2, id3]
+        svc.play_track(&id1, Some(vec![id1.clone(), id2.clone(), id3.clone()]))
+            .unwrap();
+        // Add to Queue (id4) and Play Next (id3): explicit tracks go ahead of context [id2, id3]
+        svc.add_to_queue(&id4, false);
+        svc.add_to_queue(&id3, true);
+
+        let q_ids: Vec<String> = svc.queue_tracks().into_iter().map(|t| t.id).collect();
+        assert_eq!(q_ids, vec![id1.clone(), id3.clone(), id4.clone(), id2.clone(), id3.clone()]);
+        let st = svc.status();
+        assert_eq!(st.queue_index, Some(0));
+        assert_eq!(st.explicit_queue_indices, vec![1, 2]);
+
+        // Switching context to play id2 keeps preserved explicit [id3, id4] ahead of context [id3]
+        svc.play_track(&id2, Some(vec![id2.clone(), id3.clone()]))
+            .unwrap();
+        let q_after_ctx: Vec<String> = svc.queue_tracks().into_iter().map(|t| t.id).collect();
+        assert_eq!(q_after_ctx, vec![id2.clone(), id3.clone(), id4.clone(), id3.clone()]);
+        let st2 = svc.status();
+        assert_eq!(st2.queue_index, Some(0));
+        assert_eq!(st2.explicit_queue_indices, vec![1, 2]);
+
+        // Advance to explicit index 1 (duplicate id3): status tracks exact index 1 & clears its explicit flag
+        let st3 = svc.play_index(1, 0).unwrap();
+        assert_eq!(st3.queue_index, Some(1));
+        assert_eq!(st3.explicit_queue_indices, vec![2]);
 
         let _ = std::fs::remove_dir_all(&root);
     }

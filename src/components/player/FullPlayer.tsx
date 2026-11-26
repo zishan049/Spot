@@ -1,17 +1,49 @@
-import React, { useState } from 'react';
-import { ChevronDown, Heart, ListPlus, Plus, Disc3, Shuffle, SkipForward } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Disc3,
+  FolderOpen,
+  Heart,
+  Info,
+  ListPlus,
+  Palette,
+  Pause,
+  Play,
+  Plus,
+  Repeat,
+  Search,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAppStore } from '../../stores/useAppStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import { partitionQueue, type QueueEntryItem } from '../../utils/queue';
 import { AudioFormatBadge } from '../badges/AudioFormatBadge';
 import { AudioQualityBadge } from '../badges/AudioQualityBadge';
 import { TrackArtwork } from '../library/TrackArtwork';
 import { ElasticSlider } from '../ui/ElasticSlider';
 import { RubberSegment } from '../ui/RubberSegment';
 import { RadialCommandRing } from '../ui/RadialCommandRing';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from '../ui/ContextMenu';
+import {
+  TrackContextMenu,
+  type ContextMenuState,
+} from '../menus/TrackContextMenu';
+import type { TrackRow } from '../../types';
 import {
   AnimatedHeart,
   AnimatedPlayPause,
@@ -30,7 +62,14 @@ function formatTime(ms: number): string {
 }
 
 export const FullPlayer: React.FC = () => {
-  const { isFullPlayerOpen, setFullPlayerOpen } = useAppStore();
+  const {
+    isFullPlayerOpen,
+    setFullPlayerOpen,
+    fullPlayerTab: tab,
+    setFullPlayerTab: setTab,
+    openTrackDetails,
+    openSearch,
+  } = useAppStore();
   const {
     status,
     currentTrack,
@@ -42,15 +81,31 @@ export const FullPlayer: React.FC = () => {
     toggleShuffle,
     setRepeatMode,
     playQueueIndex,
+    addToQueue,
+    removeFromQueue,
   } = usePlaybackStore();
   const artworkUrl = useLibraryStore((s) =>
     currentTrack ? s.artworkUrls[currentTrack.id] : null
   );
-  const { tracks, toggleFavorite } = useLibraryStore();
+  const { tracks, toggleFavorite, revealTrackInFolder } = useLibraryStore();
   const { openAddToPlayCardModal } = usePlayCardsStore();
-  const { settings } = useSettingsStore();
+  const { settings, toggleTheme } = useSettingsStore();
 
-  const [tab, setTab] = useState<FullTab>('queue');
+  const [queueMenu, setQueueMenu] = useState<(ContextMenuState & { queueIndex: number }) | null>(
+    null
+  );
+  const [showEarlier, setShowEarlier] = useState(false);
+
+  useEffect(() => {
+    if (!isFullPlayerOpen) setQueueMenu(null);
+  }, [isFullPlayerOpen]);
+
+  const { currentItem, earlierItems, upNextItems } = partitionQueue(
+    queue,
+    currentTrack?.id ?? null,
+    status.queueIndex,
+    status.explicitQueueIndices
+  );
 
   const liveTrack = currentTrack
     ? tracks.find((t) => t.id === currentTrack.id) ?? currentTrack
@@ -73,19 +128,97 @@ export const FullPlayer: React.FC = () => {
     void setRepeatMode(nextMode);
   };
 
-  return (
-    <AnimatePresence>
-      {isFullPlayerOpen && currentTrack && (
-        <motion.div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Full Player"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 20 }}
-          transition={{ duration: settings.reducedMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-x-0 top-10 bottom-0 z-40 bg-[var(--bg-base)] text-[var(--text-primary)] flex flex-col overflow-hidden"
+  const renderQueueRow = (
+    entry: QueueEntryItem,
+    opts?: { active?: boolean; dimmed?: boolean }
+  ) => {
+    const active = Boolean(opts?.active);
+    const dimmed = Boolean(opts?.dimmed);
+    return (
+      <li key={`${entry.track.id}-${entry.origIdx}`}>
+        <button
+          type="button"
+          onClick={() => void playQueueIndex(entry.origIdx)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setQueueMenu({
+              x: e.clientX,
+              y: e.clientY,
+              track: entry.track,
+              queueIndex: entry.origIdx,
+            });
+          }}
+          className={`relative overflow-hidden w-full px-3 py-2 rounded-[var(--radius-md)] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+            active
+              ? 'bg-[var(--bg-surface)] border border-[var(--accent)]/30 font-semibold'
+              : dimmed
+                ? 'opacity-70 hover:opacity-100 hover:bg-[var(--bg-hover)]'
+                : 'hover:bg-[var(--bg-hover)]'
+          }`}
         >
+          {active && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--accent)]/18 transition-[width] duration-200"
+              style={{ width: `${progressPct}%` }}
+            />
+          )}
+          <div className="relative z-10 min-w-0">
+            <div className="min-w-0 flex items-center gap-1.5">
+              <span className="truncate">{entry.track.title}</span>
+              {entry.isExplicit && !active && (
+                <span className="shrink-0 text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] font-mono-tech">
+                  Queued
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-[var(--text-secondary)] truncate">
+              {entry.track.artist}
+            </div>
+          </div>
+          <div className="relative z-10 flex items-center gap-2 shrink-0">
+            {active && (
+              <span className="text-[10px] font-mono-tech text-[var(--accent)]">
+                {formatTime(status.positionMs)} / {formatTime(totalDurMs)}
+              </span>
+            )}
+            <AudioFormatBadge audio={entry.track.audio} size="xs" />
+          </div>
+        </button>
+      </li>
+    );
+  };
+
+  const activeTrackForMenu = liveTrack ?? currentTrack;
+
+  return (
+    <>
+      <AnimatePresence>
+        {isFullPlayerOpen && currentTrack && (
+          <motion.div
+            key="full-player-shell"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            transition={{
+              duration: settings.reducedMotion ? 0 : 0.24,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="fixed inset-x-0 top-10 bottom-0 z-40 flex flex-col overflow-hidden"
+          >
+            <ContextMenu
+              onOpenChange={(open) => {
+                if (open) setQueueMenu(null);
+              }}
+            >
+              <ContextMenuTrigger asChild>
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Full Player"
+                  className="relative flex-1 bg-[var(--bg-base)] text-[var(--text-primary)] flex flex-col overflow-hidden"
+                >
           {/* Subtle theme-aware artwork ambience */}
           {showAmbience && artworkUrl && (
             <div
@@ -274,7 +407,7 @@ export const FullPlayer: React.FC = () => {
                   value={tab}
                   onChange={setTab}
                   options={[
-                    { value: 'queue', label: 'Queue', badge: queue.length },
+                    { value: 'queue', label: 'Queue', badge: upNextItems.length },
                     { value: 'lyrics', label: 'Lyrics' },
                     { value: 'credits', label: 'Credits' },
                     { value: 'details', label: 'Details' },
@@ -284,46 +417,58 @@ export const FullPlayer: React.FC = () => {
 
               <div className="flex-1 overflow-y-auto pt-4 text-sm">
                 {tab === 'queue' && (
-                  <ul className="space-y-1.5">
-                    {queue.map((item, idx) => {
-                      const active = item.id === currentTrack.id;
-                      return (
-                        <li key={`${item.id}-${idx}`}>
-                          <button
-                            type="button"
-                            onClick={() => void playQueueIndex(idx)}
-                            className={`relative overflow-hidden w-full px-3 py-2 rounded-[var(--radius-md)] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
-                              active
-                                ? 'bg-[var(--bg-surface)] border border-[var(--accent)]/30 font-semibold'
-                                : 'hover:bg-[var(--bg-hover)]'
-                            }`}
-                          >
-                            {active && (
-                              <span
-                                aria-hidden="true"
-                                className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--accent)]/18 transition-[width] duration-200"
-                                style={{ width: `${progressPct}%` }}
-                              />
+                  <div className="space-y-4">
+                    {currentItem && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-muted)]">
+                          Now Playing
+                        </div>
+                        <ul className="space-y-1.5">
+                          {renderQueueRow(currentItem, { active: true })}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">
+                        Up Next ({upNextItems.length})
+                      </div>
+                      {upNextItems.length === 0 ? (
+                        <p className="text-xs text-[var(--text-secondary)] py-3">
+                          No upcoming tracks queued.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {upNextItems.map((entry) => renderQueueRow(entry))}
+                        </ul>
+                      )}
+                    </div>
+
+                    {earlierItems.length > 0 && (
+                      <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowEarlier((v) => !v)}
+                          aria-expanded={showEarlier}
+                          className="w-full flex items-center justify-between text-[10px] uppercase font-bold tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                        >
+                          <span>Played Earlier ({earlierItems.length})</span>
+                          {showEarlier ? (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        {showEarlier && (
+                          <ul className="space-y-1.5">
+                            {earlierItems.map((entry) =>
+                              renderQueueRow(entry, { dimmed: true })
                             )}
-                            <div className="relative z-10 min-w-0">
-                              <div className="truncate">{item.title}</div>
-                              <div className="text-xs text-[var(--text-secondary)] truncate">
-                                {item.artist}
-                              </div>
-                            </div>
-                            <div className="relative z-10 flex items-center gap-2 shrink-0">
-                              {active && (
-                                <span className="text-[10px] font-mono-tech text-[var(--accent)]">
-                                  {formatTime(status.positionMs)} / {formatTime(totalDurMs)}
-                                </span>
-                              )}
-                              <AudioFormatBadge audio={item.audio} size="xs" />
-                            </div>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {tab === 'lyrics' && (
@@ -378,8 +523,111 @@ export const FullPlayer: React.FC = () => {
               </div>
             </div>
           </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+                </div>
+              </ContextMenuTrigger>
+
+              <ContextMenuContent className="w-60">
+              <ContextMenuLabel>Full Player</ContextMenuLabel>
+              <ContextMenuItem onSelect={() => void togglePlayPause()}>
+                {isPlaying ? (
+                  <Pause className="w-3.5 h-3.5 text-[var(--accent)]" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 text-[var(--accent)]" />
+                )}
+                <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                <ContextMenuShortcut>Space</ContextMenuShortcut>
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => void previous()}>
+                <SkipBack className="w-3.5 h-3.5" />
+                <span>Previous Track</span>
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => void next()}>
+                <SkipForward className="w-3.5 h-3.5" />
+                <span>Next Track</span>
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => void toggleShuffle()}>
+                <Shuffle className="w-3.5 h-3.5" />
+                <span>{status.shuffle ? 'Disable Shuffle' : 'Enable Shuffle'}</span>
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={cycleRepeat}>
+                <Repeat className="w-3.5 h-3.5" />
+                <span>Repeat: {status.repeatMode.toUpperCase()}</span>
+              </ContextMenuItem>
+
+              <ContextMenuSeparator />
+
+              {activeTrackForMenu && (
+                <>
+                  <ContextMenuItem onSelect={() => void toggleFavorite(activeTrackForMenu.id)}>
+                    <Heart
+                      className={`w-3.5 h-3.5 ${
+                        activeTrackForMenu.isFavorite ? 'text-[var(--accent)] fill-current' : ''
+                      }`}
+                    />
+                    <span>
+                      {activeTrackForMenu.isFavorite ? 'Remove Favorite' : 'Add to Favorites'}
+                    </span>
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onSelect={() => openAddToPlayCardModal([activeTrackForMenu.id])}
+                  >
+                    <Disc3 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Add to PlayCard</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => setTab('details')}>
+                    <Info className="w-3.5 h-3.5" />
+                    <span>Inspect Audio Details</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onSelect={() => void revealTrackInFolder(activeTrackForMenu.id)}
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    <span>Reveal in File Manager</span>
+                  </ContextMenuItem>
+                </>
+              )}
+
+              <ContextMenuSeparator />
+
+              <ContextMenuItem onSelect={() => openSearch()}>
+                <Search className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>Quick Search</span>
+                <ContextMenuShortcut>Ctrl+K</ContextMenuShortcut>
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => void toggleTheme()}>
+                <Palette className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>Switch to {settings.theme === 'music' ? 'Spot Studio' : 'Spot Music'}</span>
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => setFullPlayerOpen(false)}>
+                <ChevronDown className="w-3.5 h-3.5" />
+                <span>Close Full Player</span>
+                <ContextMenuShortcut>Esc</ContextMenuShortcut>
+              </ContextMenuItem>
+            </ContextMenuContent>
+            </ContextMenu>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <TrackContextMenu
+        menu={queueMenu}
+        onClose={() => setQueueMenu(null)}
+        onPlay={(_track: TrackRow) => {
+          if (queueMenu) void playQueueIndex(queueMenu.queueIndex);
+        }}
+        onPlayNext={(t) => void addToQueue(t, true)}
+        onAddToQueue={(t) => void addToQueue(t, false)}
+        onAddToPlayCard={(t) => openAddToPlayCardModal([t.id])}
+        onToggleFavorite={(t) => void toggleFavorite(t.id)}
+        onInspect={(t) => {
+          setFullPlayerOpen(false);
+          openTrackDetails(t.id);
+        }}
+        onReveal={(t) => void revealTrackInFolder(t.id)}
+        onRemoveFromQueue={() => {
+          if (queueMenu) void removeFromQueue(queueMenu.queueIndex);
+        }}
+      />
+    </>
   );
 };

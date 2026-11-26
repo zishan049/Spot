@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
+  ArrowUpCircle,
   CheckCircle2,
   Download,
   HardDrive,
   Keyboard,
+  RefreshCw,
+  RotateCw,
   Settings,
   ShieldAlert,
   Upload,
@@ -18,6 +22,8 @@ import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import { formatUpdateBytes, useUpdaterStore } from '../../stores/useUpdaterStore';
+import { hydrateStoresFromSettings } from '../../stores/hydratePreferences';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
 import { toSpotError, type NavLayout, type SpotError } from '../../types';
 import { RubberSegment } from '../../components/ui/RubberSegment';
@@ -29,6 +35,7 @@ export const SettingsView: React.FC = () => {
   const { settings, setTheme, setDensity, setNavLayout, updateSettings } = useSettingsStore();
   const { health } = useAppStore();
   const { devices } = usePlaybackStore();
+  const updater = useUpdaterStore();
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<SpotError | null>(null);
@@ -56,7 +63,8 @@ export const SettingsView: React.FC = () => {
     try {
       const bundle = await backupCommands.restoreBackup();
       if (bundle) {
-        await useSettingsStore.getState().loadSettings();
+        const restoredSettings = await useSettingsStore.getState().loadSettings();
+        hydrateStoresFromSettings(restoredSettings);
         await useLibraryStore.getState().loadAll();
         await usePlayCardsStore.getState().loadPlayCards();
         setNotice('Spot metadata backup restored. Rescan Song Space to verify file paths.');
@@ -303,6 +311,169 @@ export const SettingsView: React.FC = () => {
             onCommit={() => void handleClearCache()}
           />
         </div>
+      </section>
+
+      {/* Application & Updates */}
+      <section aria-label="Application and Updates" className="glass-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+          <div className="flex items-center gap-2">
+            <ArrowUpCircle className="w-4 h-4 text-[var(--accent)]" />
+            <h2 className="font-display text-lg font-bold">Application &amp; Updates</h2>
+          </div>
+          <span className="text-[10px] font-mono-tech uppercase tracking-wider px-2.5 py-0.5 rounded-[var(--radius-pill)] border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
+            Signed Tauri Updater
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-medium">Installed Version</div>
+            <div className="text-xs font-mono-tech text-[var(--text-secondary)]">
+              v{health?.appVersion ?? updater.currentVersion} • Windows NSIS &amp; Linux Release Feed
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void updater.checkForUpdates(false)}
+            disabled={
+              updater.status === 'checking' ||
+              updater.status === 'downloading' ||
+              updater.status === 'installing'
+            }
+            className="glass-btn inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-pill)] text-xs font-semibold cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[var(--accent)] ${
+                updater.status === 'checking' ? 'animate-spin' : ''
+              }`}
+            />
+            <span>{updater.status === 'checking' ? 'Checking...' : 'Check for Updates'}</span>
+          </button>
+        </div>
+
+        <label className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)] cursor-pointer">
+          <div>
+            <div className="text-sm font-medium">Check for updates on launch</div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              Off by default to keep Spot strictly offline at startup. When enabled, checks silently after boot without interrupting playback.
+            </div>
+          </div>
+          <JellyToggle
+            ariaLabel="Check for updates on launch"
+            checked={settings.autoCheckUpdates}
+            onChange={(checked) => void updateSettings({ autoCheckUpdates: checked })}
+          />
+        </label>
+
+        {updater.status === 'upToDate' && (
+          <div className="flex items-center gap-2 p-3 rounded-[var(--radius-md)] border border-[var(--accent)]/35 bg-[var(--accent-soft)] text-xs">
+            <CheckCircle2 className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            <span>
+              Spot is up to date (v{health?.appVersion ?? updater.currentVersion}).
+            </span>
+          </div>
+        )}
+
+        {(updater.status === 'available' ||
+          updater.status === 'downloading' ||
+          updater.status === 'ready' ||
+          updater.status === 'installing') && (
+          <div className="p-4 rounded-[var(--radius-md)] border border-[var(--accent)]/40 bg-[var(--accent-soft)]/70 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <ArrowUpCircle className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                <span>
+                  {updater.status === 'ready'
+                    ? `Update v${updater.newVersion} Downloaded & Verified`
+                    : `New Version Available: v${updater.newVersion}`}
+                </span>
+              </div>
+              {updater.releaseDate && (
+                <span className="text-[11px] font-mono-tech text-[var(--text-muted)]">
+                  {new Date(updater.releaseDate).toLocaleDateString()}
+                </span>
+              )}
+            </div>
+
+            {updater.releaseNotes && (
+              <div className="text-[11px] text-[var(--text-secondary)] max-h-28 overflow-y-auto whitespace-pre-wrap p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 font-mono-tech">
+                {updater.releaseNotes}
+              </div>
+            )}
+
+            {updater.status === 'downloading' && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px] text-[var(--text-secondary)]">
+                  <span>
+                    {updater.totalBytes > 0
+                      ? `Downloading (${formatUpdateBytes(updater.downloadedBytes)} / ${formatUpdateBytes(updater.totalBytes)})...`
+                      : 'Downloading update package...'}
+                  </span>
+                  <span className="font-mono-tech font-semibold text-[var(--accent)]">
+                    {updater.downloadProgress}%
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                  <div
+                    className="h-full bg-[var(--accent)] transition-[width] duration-150"
+                    style={{ width: `${updater.downloadProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {updater.status === 'installing' && (
+              <div className="flex items-center gap-2 text-xs text-[var(--accent)]">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>Installing update and relaunching Spot...</span>
+              </div>
+            )}
+
+            {updater.status === 'available' && (
+              <button
+                type="button"
+                onClick={() => void updater.downloadUpdate()}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-pill)] bg-[var(--accent)] text-[var(--accent-foreground)] spot-cta-primary text-xs font-semibold hover:bg-[var(--accent-hover)] cursor-pointer transition-transform active:scale-[0.97]"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download v{updater.newVersion}</span>
+              </button>
+            )}
+
+            {updater.status === 'ready' && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Ready to install cleanly without touching your local music index or PlayCards.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void updater.installAndRestart()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-pill)] bg-[var(--accent)] text-[var(--accent-foreground)] spot-cta-primary text-xs font-semibold hover:bg-[var(--accent-hover)] cursor-pointer transition-transform active:scale-[0.97]"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>Restart to Update</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {updater.status === 'error' && updater.errorMessage && (
+          <div className="flex items-center justify-between gap-2 p-3 rounded-[var(--radius-md)] border border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger)] text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span className="truncate">{updater.errorMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={updater.resetStatus}
+              className="text-[11px] underline shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Keyboard Shortcuts */}

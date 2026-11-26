@@ -15,10 +15,12 @@ import {
   smartSortCommands,
 } from '../../services/ipc';
 import { useLibraryStore } from '../../stores/useLibraryStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
 import { GlideSelect } from '../../components/ui/GlideSelect';
 import { LatticeLoader } from '../../components/ui/LatticeLoader';
 import { CallChip } from '../../components/ui/CallChip';
+import { SpotCheckbox } from '../../components/ui/SpotCheckbox';
 import {
   toSpotError,
   type ConflictResolution,
@@ -29,9 +31,12 @@ import {
 
 export const SmartSortView: React.FC = () => {
   const { sources, loadAll } = useLibraryStore();
+  const savedTargetRoot = useSettingsStore((s) => s.settings.smartSortTargetRoot);
+  const savedSourceFilterId = useSettingsStore((s) => s.settings.smartSortSourceFilterId);
+  const scheduleUpdateSettings = useSettingsStore((s) => s.scheduleUpdateSettings);
 
-  const [targetRoot, setTargetRoot] = useState('');
-  const [sourceFilterId, setSourceFilterId] = useState('');
+  const [targetRoot, setTargetRoot] = useState(savedTargetRoot);
+  const [sourceFilterId, setSourceFilterId] = useState(savedSourceFilterId);
   const [plan, setPlan] = useState<SmartSortPlan | null>(null);
   const [history, setHistory] = useState<SmartSortOperationSummary[]>([]);
   const [interrupted, setInterrupted] = useState<SmartSortOperationSummary | null>(null);
@@ -60,12 +65,21 @@ export const SmartSortView: React.FC = () => {
     void loadHistoryAndRecovery();
   }, []);
 
+  useEffect(() => {
+    if (!targetRoot && savedTargetRoot) setTargetRoot(savedTargetRoot);
+  }, [savedTargetRoot, targetRoot]);
+
+  useEffect(() => {
+    if (!sourceFilterId && savedSourceFilterId) setSourceFilterId(savedSourceFilterId);
+  }, [savedSourceFilterId, sourceFilterId]);
+
   const pickTargetRoot = async () => {
     if (!isTauriRuntime()) return;
     try {
       const picked = await appCommands.pickMusicFolders();
       if (picked && picked.length > 0) {
         setTargetRoot(picked[0]);
+        scheduleUpdateSettings({ smartSortTargetRoot: picked[0] }, 50);
       }
     } catch (err) {
       setError(toSpotError(err));
@@ -250,7 +264,10 @@ export const SmartSortView: React.FC = () => {
               ariaLabel="Smart Sort source scope"
               className="w-full"
               value={sourceFilterId}
-              onChange={setSourceFilterId}
+              onChange={(val) => {
+                setSourceFilterId(val);
+                scheduleUpdateSettings({ smartSortSourceFilterId: val }, 50);
+              }}
               options={[
                 { value: '', label: 'All Song Space folders' },
                 ...sources.map((s) => ({
@@ -390,15 +407,13 @@ export const SmartSortView: React.FC = () => {
               {plan.items.map((item, idx) => (
                 <div key={item.trackId} className="p-3 text-xs space-y-1.5">
                   <div className="flex items-center justify-between gap-3">
-                    <label className="flex items-center gap-2 font-semibold cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={item.selected}
-                        onChange={() => toggleItem(idx)}
-                        className="accent-[var(--accent)]"
-                      />
-                      <span>{item.title}</span>
-                    </label>
+                    <SpotCheckbox
+                      checked={item.selected}
+                      onChange={() => toggleItem(idx)}
+                      ariaLabel={`Include ${item.title}`}
+                      label={item.title}
+                      className="font-semibold"
+                    />
                     <div className="flex items-center gap-2">
                       <span
                         className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[10px] font-medium ${

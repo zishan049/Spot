@@ -6,6 +6,7 @@ import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import { buildContextQueueFromTrack } from '../../utils/queue';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
 import { AudioFormatBadge } from '../../components/badges/AudioFormatBadge';
 import { SpotLogo } from '../../components/ui/SpotLogo';
@@ -49,10 +50,13 @@ export const HomeView: React.FC = () => {
     return out;
   }, [history]);
 
-  const handleRadialAction = (track: TrackRow, actionId: string) => {
+  const handleRadialAction = (track: TrackRow, actionId: string, contextList?: TrackRow[]) => {
     switch (actionId) {
       case 'play':
-        void playTrack(track);
+        void playTrack(
+          track,
+          contextList ? buildContextQueueFromTrack(contextList, track) : undefined
+        );
         break;
       case 'next':
         void addToQueue(track, true);
@@ -171,7 +175,9 @@ export const HomeView: React.FC = () => {
                   <RadialCommandRing
                     key={track.id}
                     openOn="hold"
-                    onSelect={(actionId) => handleRadialAction(track, actionId)}
+                    onSelect={(actionId) =>
+                      handleRadialAction(track, actionId, recentPlayedTracks)
+                    }
                     items={[
                       { id: 'play', label: 'Play Now', icon: <Play /> },
                       { id: 'next', label: 'Play Next', icon: <ListPlus /> },
@@ -182,7 +188,12 @@ export const HomeView: React.FC = () => {
                   >
                     <button
                       type="button"
-                      onClick={() => void playTrack(track)}
+                      onClick={() =>
+                        void playTrack(
+                          track,
+                          buildContextQueueFromTrack(recentPlayedTracks, track)
+                        )
+                      }
                       className="w-full group glass-card glass-card-interactive rounded-[var(--radius-md)] flex items-center gap-3 p-2.5 text-left cursor-pointer"
                     >
                       <TrackArtwork
@@ -222,7 +233,9 @@ export const HomeView: React.FC = () => {
                   <RadialCommandRing
                     key={track.id}
                     openOn="hold"
-                    onSelect={(actionId) => handleRadialAction(track, actionId)}
+                    onSelect={(actionId) =>
+                      handleRadialAction(track, actionId, recentlyAdded)
+                    }
                     items={[
                       { id: 'play', label: 'Play Now', icon: <Play /> },
                       { id: 'next', label: 'Play Next', icon: <ListPlus /> },
@@ -233,7 +246,12 @@ export const HomeView: React.FC = () => {
                   >
                     <button
                       type="button"
-                      onClick={() => void playTrack(track)}
+                      onClick={() =>
+                        void playTrack(
+                          track,
+                          buildContextQueueFromTrack(recentlyAdded, track)
+                        )
+                      }
                       className="w-full group glass-card glass-card-interactive rounded-[var(--radius-md)] flex items-center gap-3 p-2.5 text-left cursor-pointer"
                     >
                       <TrackArtwork

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { isTauriRuntime, playcardCommands } from '../services/ipc';
+import { useSettingsStore } from './useSettingsStore';
 import {
   toSpotError,
   type PlayCard,
@@ -67,6 +68,9 @@ export const usePlayCardsStore = create<PlayCardsState>((set, get) => ({
 
   selectPlayCard: async (id) => {
     set({ selectedId: id });
+    if (useSettingsStore.getState().loaded) {
+      useSettingsStore.getState().scheduleUpdateSettings({ selectedPlayCardId: id }, 80);
+    }
     if (!id) {
       set({ selectedTracks: [] });
       return;

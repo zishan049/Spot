@@ -16,6 +16,21 @@ export interface AppSettings {
   profileName: string | null;
   profileAvatarPath: string | null;
   onboardingCompleted: boolean;
+  activeRoute: string;
+  libraryLayout: 'list' | 'grid';
+  librarySortBy: string;
+  librarySortOrder: 'asc' | 'desc';
+  libraryFormatFilter: string;
+  sidebarWidth: number;
+  sidebarCollapsed: boolean;
+  rightPanel: string;
+  rightPanelWidth: number;
+  miniPlayerOverride: string;
+  selectedPlayCardId: string | null;
+  fullPlayerTab: string;
+  smartSortTargetRoot: string;
+  smartSortSourceFilterId: string;
+  autoCheckUpdates: boolean;
 }
 
 export interface SystemHealth {

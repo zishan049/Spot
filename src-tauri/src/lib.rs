@@ -142,6 +142,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let storage = resolve_storage_paths(app);
 
@@ -186,6 +188,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_bootstrap,
+            get_app_version,
             get_settings,
             update_settings,
             pick_music_folders,

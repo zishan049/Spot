@@ -124,7 +124,7 @@ export const MiniPlayer: React.FC = () => {
           }
           className={`${
             isVisible ? 'pointer-events-auto' : 'pointer-events-none'
-          } glass-player w-full max-w-5xl h-[92px] rounded-[24px] px-4 py-0 flex items-center justify-between gap-2`}
+          } glass-player w-full max-w-5xl h-[92px] rounded-[26px] px-4 py-0 flex items-center justify-between gap-2`}
         >
           {/* Left: Artwork & Track Info */}
           <div className="flex items-center gap-2 min-w-0 w-[29%]">
@@ -141,11 +141,11 @@ export const MiniPlayer: React.FC = () => {
                   trackId={currentTrack.id}
                   hasArtwork={currentTrack.hasArtwork}
                   alt={currentTrack.album}
-                  sizeClass="w-11 h-11"
+                  sizeClass="w-12 h-12"
                 />
               </motion.button>
             ) : (
-              <div className="w-11 h-11 rounded-[var(--radius-md)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-[var(--radius-md)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
                 <SpotLogo size={24} animateOnHover={false} />
               </div>
             )}

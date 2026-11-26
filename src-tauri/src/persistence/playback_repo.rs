@@ -16,6 +16,8 @@ pub struct PlaybackResumeState {
     pub repeat_mode: RepeatMode,
     pub shuffle: bool,
     pub queue_index: Option<usize>,
+    #[serde(default)]
+    pub queue_explicit: Vec<bool>,
 }
 
 impl Default for PlaybackResumeState {
@@ -28,6 +30,7 @@ impl Default for PlaybackResumeState {
             repeat_mode: RepeatMode::Off,
             shuffle: false,
             queue_index: None,
+            queue_explicit: Vec::new(),
         }
     }
 }
@@ -238,6 +241,7 @@ mod tests {
             repeat_mode: RepeatMode::All,
             shuffle: true,
             queue_index: Some(0),
+            queue_explicit: vec![false, true],
         };
         db.save_playback_resume_state(&resume).unwrap();
         let loaded = db.load_playback_resume_state().unwrap();

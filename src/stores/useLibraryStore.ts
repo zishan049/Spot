@@ -8,6 +8,7 @@ import {
 } from '../services/ipc';
 import { useAppStore } from './useAppStore';
 import { usePlaybackStore } from './usePlaybackStore';
+import { useSettingsStore } from './useSettingsStore';
 import {
   toSpotError,
   type AlbumSummary,
@@ -122,6 +123,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setFilter: async (patch) => {
+    const nextSortBy = patch.sortBy ?? get().filter.sortBy ?? 'title';
+    const nextOrder = patch.order ?? get().filter.order ?? 'asc';
+    if (useSettingsStore.getState().loaded) {
+      useSettingsStore.getState().scheduleUpdateSettings(
+        {
+          librarySortBy: nextSortBy,
+          librarySortOrder: nextOrder,
+        },
+        80
+      );
+    }
     await get().loadTracks(patch);
   },
 

@@ -6,6 +6,7 @@ import {
   Heart,
   Info,
   ListEnd,
+  ListMinus,
   ListPlus,
   Play,
   Trash2,
@@ -30,7 +31,8 @@ interface TrackContextMenuProps {
   onToggleFavorite: (track: TrackRow) => void;
   onInspect: (track: TrackRow) => void;
   onReveal: (track: TrackRow) => void;
-  onRemoveFromIndex: (track: TrackRow) => void;
+  onRemoveFromQueue?: (track: TrackRow) => void;
+  onRemoveFromIndex?: (track: TrackRow) => void;
 }
 
 export const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
@@ -43,6 +45,7 @@ export const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
   onToggleFavorite,
   onInspect,
   onReveal,
+  onRemoveFromQueue,
   onRemoveFromIndex,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -96,12 +99,26 @@ export const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
     },
     { label: 'Track Details', icon: Info, action: () => onInspect(menu.track) },
     { label: 'Reveal in File Manager', icon: FolderOpen, action: () => onReveal(menu.track) },
-    {
-      label: 'Remove from Spot Index',
-      icon: Trash2,
-      danger: true,
-      action: () => onRemoveFromIndex(menu.track),
-    },
+    ...(onRemoveFromQueue
+      ? [
+          {
+            label: 'Remove from Queue',
+            icon: ListMinus,
+            danger: true,
+            action: () => onRemoveFromQueue(menu.track),
+          },
+        ]
+      : []),
+    ...(onRemoveFromIndex
+      ? [
+          {
+            label: 'Remove from Spot Index',
+            icon: Trash2,
+            danger: true,
+            action: () => onRemoveFromIndex(menu.track),
+          },
+        ]
+      : []),
   ];
 
   const content = (

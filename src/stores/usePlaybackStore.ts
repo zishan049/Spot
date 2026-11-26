@@ -6,6 +6,7 @@ import {
   queueCommands,
 } from '../services/ipc';
 import { useAppStore } from './useAppStore';
+import { resolveQueueIndex } from '../utils/queue';
 import {
   toSpotError,
   type AudioDeviceDescriptor,
@@ -57,6 +58,8 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
   status: {
     state: 'idle',
     currentTrackId: null,
+    queueIndex: null,
+    explicitQueueIndices: [],
     positionMs: 0,
     durationMs: 0,
     volume: 0.85,
@@ -108,22 +111,56 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
     useAppStore.getState().resetMiniPlayerOverride();
     if (!isTauriRuntime()) {
       set((s) => {
-        let nextQueue: TrackRow[];
+        const curIdx = resolveQueueIndex(
+          s.queue,
+          s.currentTrack?.id ?? null,
+          s.status.queueIndex
+        );
+        const explicitSet = new Set(s.status.explicitQueueIndices ?? []);
+        const scanStart = curIdx >= 0 ? curIdx + 1 : 0;
+        const preservedExplicit = s.queue.filter(
+          (t, idx) => idx >= scanStart && explicitSet.has(idx) && t.id !== track.id
+        );
+
+        const entries: Array<{ row: TrackRow; explicit: boolean }> = [];
+        let activeIdx = 0;
+
         if (contextQueue && contextQueue.length > 0) {
-          nextQueue = contextQueue;
-        } else if (s.queue.some((q) => q.id === track.id)) {
-          nextQueue = s.queue;
+          const pos = contextQueue.findIndex((t) => t.id === track.id);
+          if (pos >= 0) {
+            for (const item of contextQueue.slice(0, pos)) {
+              entries.push({ row: item, explicit: false });
+            }
+            activeIdx = entries.length;
+            entries.push({ row: track, explicit: false });
+            for (const exp of preservedExplicit) {
+              entries.push({ row: exp, explicit: true });
+            }
+            for (const item of contextQueue.slice(pos + 1)) {
+              entries.push({ row: item, explicit: false });
+            }
+          } else {
+            entries.push({ row: track, explicit: false });
+            for (const exp of preservedExplicit) {
+              entries.push({ row: exp, explicit: true });
+            }
+            for (const item of contextQueue) {
+              entries.push({ row: item, explicit: false });
+            }
+          }
         } else {
-          const curIdx = s.currentTrack
-            ? s.queue.findIndex((q) => q.id === s.currentTrack!.id)
-            : -1;
-          const insertAt = curIdx >= 0 ? curIdx + 1 : s.queue.length;
-          nextQueue = [
-            ...s.queue.slice(0, insertAt),
-            track,
-            ...s.queue.slice(insertAt),
-          ];
+          entries.push({ row: track, explicit: false });
+          for (const exp of preservedExplicit) {
+            entries.push({ row: exp, explicit: true });
+          }
         }
+
+        const nextQueue = entries.map((e) => e.row);
+        const explicitQueueIndices = entries.reduce<number[]>((acc, e, idx) => {
+          if (e.explicit) acc.push(idx);
+          return acc;
+        }, []);
+
         return {
           currentTrack: track,
           queue: nextQueue,
@@ -132,6 +169,8 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
             ...s.status,
             state: 'playing',
             currentTrackId: track.id,
+            queueIndex: activeIdx,
+            explicitQueueIndices,
             positionMs: 0,
             durationMs: track.audio.durationMs ?? 0,
             errorMessage: null,
@@ -229,7 +268,26 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
   },
 
   next: async () => {
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime()) {
+      const s = get();
+      if (s.queue.length === 0) return;
+      const curIdx = resolveQueueIndex(
+        s.queue,
+        s.currentTrack?.id ?? null,
+        s.status.queueIndex
+      );
+      let nextIdx: number | null = null;
+      if (curIdx < 0) nextIdx = 0;
+      else if (curIdx + 1 < s.queue.length) nextIdx = curIdx + 1;
+      else if (s.status.repeatMode === 'all') nextIdx = 0;
+
+      if (nextIdx !== null) {
+        await get().playQueueIndex(nextIdx);
+      } else {
+        await get().stop();
+      }
+      return;
+    }
     try {
       const status = await playbackCommands.next();
       set({ status, error: null });
@@ -239,7 +297,23 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
   },
 
   previous: async () => {
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime()) {
+      const s = get();
+      if (s.queue.length === 0) return;
+      const curIdx = resolveQueueIndex(
+        s.queue,
+        s.currentTrack?.id ?? null,
+        s.status.queueIndex
+      );
+      const prevIdx =
+        curIdx > 0
+          ? curIdx - 1
+          : s.status.repeatMode === 'all'
+            ? s.queue.length - 1
+            : 0;
+      await get().playQueueIndex(prevIdx);
+      return;
+    }
     try {
       const status = await playbackCommands.previous();
       set({ status, error: null });
@@ -282,7 +356,28 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
 
   playQueueIndex: async (index) => {
     useAppStore.getState().resetMiniPlayerOverride();
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime()) {
+      set((s) => {
+        const target = s.queue[index];
+        if (!target) return s;
+        const nextExplicit = (s.status.explicitQueueIndices ?? []).filter((i) => i !== index);
+        return {
+          currentTrack: target,
+          error: null,
+          status: {
+            ...s.status,
+            state: 'playing',
+            currentTrackId: target.id,
+            queueIndex: index,
+            explicitQueueIndices: nextExplicit,
+            positionMs: 0,
+            durationMs: target.audio.durationMs ?? 0,
+            errorMessage: null,
+          },
+        };
+      });
+      return;
+    }
     try {
       const status = await queueCommands.playIndex(index);
       set({ status, error: null });
@@ -293,9 +388,48 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
 
   addToQueue: async (track, playNext) => {
     if (!isTauriRuntime()) {
-      set((s) => ({
-        queue: playNext ? [track, ...s.queue] : [...s.queue, track],
-      }));
+      set((s) => {
+        const curIdx = resolveQueueIndex(
+          s.queue,
+          s.currentTrack?.id ?? null,
+          s.status.queueIndex
+        );
+        const explicitSet = new Set(s.status.explicitQueueIndices ?? []);
+        const flags = s.queue.map((_, idx) => explicitSet.has(idx));
+
+        let insertAt = 0;
+        if (curIdx >= 0) {
+          insertAt = Math.min(curIdx + 1, s.queue.length);
+          if (!playNext) {
+            while (insertAt < s.queue.length && flags[insertAt]) {
+              insertAt += 1;
+            }
+          }
+        } else {
+          insertAt = playNext ? 0 : s.queue.length;
+        }
+
+        const nextQueue = [...s.queue];
+        nextQueue.splice(insertAt, 0, track);
+        const nextFlags = [...flags];
+        nextFlags.splice(insertAt, 0, true);
+
+        const nextCurIdx =
+          curIdx >= 0 && insertAt <= curIdx ? curIdx + 1 : curIdx >= 0 ? curIdx : null;
+        const explicitQueueIndices = nextFlags.reduce<number[]>((acc, flag, idx) => {
+          if (flag) acc.push(idx);
+          return acc;
+        }, []);
+
+        return {
+          queue: nextQueue,
+          status: {
+            ...s.status,
+            queueIndex: nextCurIdx,
+            explicitQueueIndices,
+          },
+        };
+      });
       return;
     }
     const queue = await queueCommands.add(track.id, playNext);
@@ -303,13 +437,91 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
   },
 
   removeFromQueue: async (index) => {
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime()) {
+      set((s) => {
+        if (index < 0 || index >= s.queue.length) return s;
+        const curIdx = resolveQueueIndex(
+          s.queue,
+          s.currentTrack?.id ?? null,
+          s.status.queueIndex
+        );
+        const explicitSet = new Set(s.status.explicitQueueIndices ?? []);
+        const nextQueue = s.queue.filter((_, idx) => idx !== index);
+        const nextFlags = s.queue
+          .map((_, idx) => explicitSet.has(idx))
+          .filter((_, idx) => idx !== index);
+        let nextCurIdx: number | null = curIdx >= 0 ? curIdx : null;
+        if (curIdx >= 0) {
+          if (index < curIdx) nextCurIdx = curIdx - 1;
+          else if (index === curIdx) {
+            nextCurIdx = nextQueue.length === 0 ? null : Math.min(curIdx, nextQueue.length - 1);
+          }
+        }
+        const explicitQueueIndices = nextFlags.reduce<number[]>((acc, flag, idx) => {
+          if (flag) acc.push(idx);
+          return acc;
+        }, []);
+        return {
+          queue: nextQueue,
+          status: {
+            ...s.status,
+            queueIndex: nextCurIdx,
+            explicitQueueIndices,
+          },
+        };
+      });
+      return;
+    }
     const queue = await queueCommands.remove(index);
     set({ queue });
   },
 
   reorderQueue: async (fromIndex, toIndex) => {
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime()) {
+      set((s) => {
+        if (
+          fromIndex < 0 ||
+          toIndex < 0 ||
+          fromIndex >= s.queue.length ||
+          toIndex >= s.queue.length ||
+          fromIndex === toIndex
+        ) {
+          return s;
+        }
+        const curIdx = resolveQueueIndex(
+          s.queue,
+          s.currentTrack?.id ?? null,
+          s.status.queueIndex
+        );
+        const explicitSet = new Set(s.status.explicitQueueIndices ?? []);
+        const nextQueue = [...s.queue];
+        const nextFlags = s.queue.map((_, idx) => explicitSet.has(idx));
+        const [movedTrack] = nextQueue.splice(fromIndex, 1);
+        const [movedFlag] = nextFlags.splice(fromIndex, 1);
+        nextQueue.splice(toIndex, 0, movedTrack);
+        nextFlags.splice(toIndex, 0, movedFlag);
+
+        let nextCurIdx: number | null = curIdx >= 0 ? curIdx : null;
+        if (curIdx >= 0) {
+          if (curIdx === fromIndex) nextCurIdx = toIndex;
+          else if (fromIndex < curIdx && toIndex >= curIdx) nextCurIdx = curIdx - 1;
+          else if (fromIndex > curIdx && toIndex <= curIdx) nextCurIdx = curIdx + 1;
+        }
+        const explicitQueueIndices = nextFlags.reduce<number[]>((acc, flag, idx) => {
+          if (flag) acc.push(idx);
+          return acc;
+        }, []);
+        return {
+          queue: nextQueue,
+          status: {
+            ...s.status,
+            queueIndex: nextCurIdx,
+            explicitQueueIndices,
+          },
+        };
+      });
+      return;
+    }
     const queue = await queueCommands.reorder(fromIndex, toIndex);
     set({ queue });
   },
@@ -324,12 +536,24 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
         if (hasActive && s.currentTrack) {
           return {
             queue: [s.currentTrack],
+            status: {
+              ...s.status,
+              queueIndex: 0,
+              explicitQueueIndices: [],
+            },
           };
         }
         return {
           queue: [],
           currentTrack: null,
-          status: { ...s.status, state: 'idle', currentTrackId: null, positionMs: 0 },
+          status: {
+            ...s.status,
+            state: 'idle',
+            currentTrackId: null,
+            queueIndex: null,
+            explicitQueueIndices: [],
+            positionMs: 0,
+          },
         };
       });
       return;
@@ -379,7 +603,23 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
 
   reconcileWithLibraryIds: (validTrackIds) => {
     const state = get();
-    const filteredQueue = state.queue.filter((t) => validTrackIds.has(t.id));
+    const oldCurIdx = resolveQueueIndex(
+      state.queue,
+      state.currentTrack?.id ?? null,
+      state.status.queueIndex
+    );
+    const oldExplicit = new Set(state.status.explicitQueueIndices ?? []);
+    const filteredQueue: TrackRow[] = [];
+    const nextExplicit: number[] = [];
+    let nextCurIdx: number | null = null;
+
+    state.queue.forEach((t, idx) => {
+      if (!validTrackIds.has(t.id)) return;
+      if (idx === oldCurIdx) nextCurIdx = filteredQueue.length;
+      if (oldExplicit.has(idx)) nextExplicit.push(filteredQueue.length);
+      filteredQueue.push(t);
+    });
+
     const filteredHistory = state.history.filter((h) => validTrackIds.has(h.track.id));
     const currentRemoved =
       (state.currentTrack !== null && !validTrackIds.has(state.currentTrack.id)) ||
@@ -399,11 +639,17 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
             ...s.status,
             state: 'idle',
             currentTrackId: null,
+            queueIndex: null,
+            explicitQueueIndices: nextExplicit,
             positionMs: 0,
             durationMs: 0,
             errorMessage: null,
           }
-        : s.status,
+        : {
+            ...s.status,
+            queueIndex: nextCurIdx,
+            explicitQueueIndices: nextExplicit,
+          },
     }));
   },
 

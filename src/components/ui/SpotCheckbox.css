@@ -1,0 +1,81 @@
+.spot-checkbox-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.spot-checkbox-wrap.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.spot-checkbox {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-pill-bg);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 var(--glass-shine-top);
+  transition:
+    background-color 0.18s var(--motion-ease),
+    border-color 0.18s var(--motion-ease),
+    box-shadow 0.18s var(--motion-ease),
+    transform 0.16s var(--spring-rubber);
+  flex-shrink: 0;
+}
+
+.spot-checkbox-wrap:hover:not(.is-disabled) .spot-checkbox:not(.is-checked) {
+  background: var(--glass-bg-hover);
+  border-color: var(--border-strong);
+}
+
+.spot-checkbox-wrap:active:not(.is-disabled) .spot-checkbox {
+  transform: scale(0.88);
+}
+
+.spot-checkbox.is-checked {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow:
+    0 2px 10px var(--accent-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.spot-checkbox__tick {
+  width: 12px;
+  height: 12px;
+  overflow: visible;
+}
+
+.spot-checkbox__path {
+  fill: none;
+  stroke: var(--accent-foreground);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 0.2s var(--motion-ease),
+    opacity 0.12s ease;
+}
+
+.spot-checkbox.is-checked .spot-checkbox__path {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+.spot-checkbox-wrap:has(input:focus-visible) .spot-checkbox {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

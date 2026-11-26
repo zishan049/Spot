@@ -96,6 +96,11 @@ pub fn get_app_bootstrap(state: State<'_, AppState>) -> Result<AppBootstrap, Spo
 }
 
 #[tauri::command]
+pub fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, SpotError> {
     let db = state.db.lock();
     db.load_app_settings()

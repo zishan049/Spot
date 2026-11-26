@@ -30,6 +30,9 @@ impl Default for RepeatMode {
 pub struct PlaybackStatus {
     pub state: PlaybackState,
     pub current_track_id: Option<String>,
+    pub queue_index: Option<usize>,
+    #[serde(default)]
+    pub explicit_queue_indices: Vec<usize>,
     pub position_ms: u64,
     pub duration_ms: u64,
     pub volume: f32,

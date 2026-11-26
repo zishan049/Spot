@@ -156,11 +156,40 @@ mod tests {
             profile_name: Some("Zishan".to_string()),
             profile_avatar_path: None,
             onboarding_completed: true,
+            active_route: "library".to_string(),
+            library_layout: "grid".to_string(),
+            library_sort_by: "date_added".to_string(),
+            library_sort_order: "desc".to_string(),
+            library_format_filter: "FLAC".to_string(),
+            sidebar_width: 280,
+            sidebar_collapsed: true,
+            right_panel: "queue".to_string(),
+            right_panel_width: 390,
+            mini_player_override: "shown".to_string(),
+            selected_playcard_id: Some("pc-1".to_string()),
+            full_player_tab: "lyrics".to_string(),
+            smart_sort_target_root: "D:/Music".to_string(),
+            smart_sort_source_filter_id: "src-1".to_string(),
+            auto_check_updates: true,
         };
         db.save_app_settings(&updated).unwrap();
 
         let reloaded = db.load_app_settings().unwrap();
         assert_eq!(reloaded.theme, SpotTheme::Studio);
+        assert_eq!(reloaded.library_layout, "grid");
+        assert_eq!(reloaded.sidebar_width, 280);
+        assert!(reloaded.sidebar_collapsed);
+        assert_eq!(reloaded.active_route, "library");
+        assert_eq!(reloaded.library_sort_by, "date_added");
+        assert_eq!(reloaded.smart_sort_target_root, "D:/Music");
+
+        // Backward-compatibility check: partial legacy JSON fills sensible defaults
+        db.set_setting_raw("app_settings", r#"{"theme":"studio"}"#).unwrap();
+        let legacy = db.load_app_settings().unwrap();
+        assert_eq!(legacy.theme, SpotTheme::Studio);
+        assert_eq!(legacy.sidebar_width, 236);
+        assert_eq!(legacy.library_layout, "list");
+        assert!(legacy.artwork_ambience);
         assert_eq!(reloaded.density, DensityMode::Compact);
         assert_eq!(reloaded.nav_layout, NavLayout::Topbar);
         assert_eq!(reloaded.profile_name.as_deref(), Some("Zishan"));

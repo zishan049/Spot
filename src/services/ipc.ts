@@ -76,10 +76,26 @@ export const DEFAULT_SETTINGS: AppSettings = {
   profileName: null,
   profileAvatarPath: null,
   onboardingCompleted: false,
+  activeRoute: 'home',
+  libraryLayout: 'list',
+  librarySortBy: 'title',
+  librarySortOrder: 'asc',
+  libraryFormatFilter: '',
+  sidebarWidth: 236,
+  sidebarCollapsed: false,
+  rightPanel: 'closed',
+  rightPanelWidth: 340,
+  miniPlayerOverride: 'auto',
+  selectedPlayCardId: null,
+  fullPlayerTab: 'queue',
+  smartSortTargetRoot: '',
+  smartSortSourceFilterId: '',
+  autoCheckUpdates: false,
 };
 
 export const appCommands = {
   getBootstrap: () => invokeTyped<AppBootstrap>('get_app_bootstrap'),
+  getVersion: () => invokeTyped<string>('get_app_version'),
   getSettings: () => invokeTyped<AppSettings>('get_settings'),
   updateSettings: (settings: AppSettings) =>
     invokeTyped<AppSettings>('update_settings', { settings }),

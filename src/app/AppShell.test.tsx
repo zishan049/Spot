@@ -1,10 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { App } from './App';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useAppStore } from '../stores/useAppStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
+import { useUpdaterStore } from '../stores/useUpdaterStore';
+import { hydrateStoresFromSettings } from '../stores/hydratePreferences';
 
 describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide, and global playback', () => {
   beforeEach(() => {
@@ -15,9 +17,26 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
         ...s.settings,
         theme: 'music',
         navLayout: 'sidebar',
+        libraryLayout: 'list',
+        libraryFormatFilter: '',
+        autoCheckUpdates: false,
         onboardingCompleted: true,
       },
     }));
+    useUpdaterStore.setState({
+      status: 'idle',
+      currentVersion: '0.1.0',
+      newVersion: null,
+      releaseDate: null,
+      releaseNotes: null,
+      downloadProgress: 0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      errorMessage: null,
+      bannerDismissed: false,
+      lastCheckedAt: null,
+      isReleaseNotesOpen: false,
+    });
     useAppStore.setState({
       route: 'home',
       libraryTab: 'tracks',
@@ -32,7 +51,14 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
       ...s,
       currentTrack: null,
       queue: [],
-      status: { ...s.status, state: 'idle', currentTrackId: null, positionMs: 0 },
+      status: {
+        ...s.status,
+        state: 'idle',
+        currentTrackId: null,
+        queueIndex: null,
+        explicitQueueIndices: [],
+        positionMs: 0,
+      },
     }));
     useLibraryStore.setState({
       tracks: [
@@ -126,18 +152,19 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     fireEvent.click(screen.getByText('Browse Library (0)'));
     fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
 
-    // Open Queue tab inside LibraryView (no BranchedMenu tree in Sidebar)
-    fireEvent.click(screen.getByRole('tab', { name: /Queue \(1\)/i }));
+    // Open Queue tab inside LibraryView (count matches Up Next across UI = 0 when 1 track playing)
+    fireEvent.click(screen.getByRole('tab', { name: /Queue \(0\)/i }));
     expect(useAppStore.getState().route).toBe('library');
     expect(useAppStore.getState().libraryTab).toBe('queue');
     expect(screen.getByText('Playback Queue')).toBeInTheDocument();
 
     // Open Right Panel Queue drawer with RubberSegment tabs and Up Next excluding active track
     fireEvent.click(screen.getByLabelText('Open queue panel'));
-    expect(screen.getByLabelText('Drawer sections')).toBeInTheDocument();
-    expect(screen.getByText('Now Playing')).toBeInTheDocument();
-    expect(screen.getByText('Up Next (0) →')).toBeInTheDocument();
-    expect(screen.getByText('No upcoming tracks queued')).toBeInTheDocument();
+    const rightPanel = screen.getByLabelText('Playback Queue Panel');
+    expect(within(rightPanel).getByLabelText('Drawer sections')).toBeInTheDocument();
+    expect(within(rightPanel).getByText('Now Playing')).toBeInTheDocument();
+    expect(within(rightPanel).getByText('Up Next (0) →')).toBeInTheDocument();
+    expect(within(rightPanel).getByText('No upcoming tracks queued')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('theme-toggle'));
     expect(document.documentElement.getAttribute('data-theme')).toBe('studio');
@@ -220,31 +247,60 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     expect(playerBar).toHaveAttribute('data-hidden', 'true');
   });
 
-  it('plays single Library track without auto-queuing all tracks and preserves Now Playing when clearing queue', async () => {
+  it('queues active track list from clicked song onward while keeping explicit Queue items ahead and syncing UI counts', async () => {
+    const base = useLibraryStore.getState().tracks[0];
     const secondTrack = {
-      ...useLibraryStore.getState().tracks[0],
+      ...base,
       id: 't2',
       path: 'C:/Music/Orbit.flac',
       title: 'Orbit Echo',
     };
-    useLibraryStore.setState((s) => ({
-      tracks: [...s.tracks, secondTrack],
-    }));
+    const thirdTrack = {
+      ...base,
+      id: 't3',
+      path: 'C:/Music/Nova.flac',
+      title: 'Nova Pulse',
+    };
+    useLibraryStore.setState({
+      tracks: [base, secondTrack, thirdTrack],
+    });
 
     render(<App />);
     fireEvent.click(screen.getByText('Browse Library (0)'));
     fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
 
-    // Playing t1 from Library must NOT auto-queue t2
-    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1']);
+    // Playing t1 from Library queues active list [t1, t2, t3] from clicked song onward
+    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1', 't2', 't3']);
+    expect(screen.getByRole('tab', { name: /Queue \(2\)/i })).toBeInTheDocument();
 
-    // Queue t2 explicitly, then Clear Queue -> keeps t1 playing and drops Up Next t2
+    // Explicit Add to Queue puts Orbit Echo ahead of context Up Next tracks [t2, t3]
     fireEvent.click(screen.getByLabelText('Queue Orbit Echo'));
-    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1', 't2']);
+    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1', 't2', 't2', 't3']);
+    expect(usePlaybackStore.getState().status.explicitQueueIndices).toEqual([1]);
+    expect(screen.getByRole('tab', { name: /Queue \(3\)/i })).toBeInTheDocument();
 
+    // Clicking Queue drawer shows matching Up Next (3) ->
+    fireEvent.click(screen.getByLabelText('Open queue panel'));
+    expect(screen.getByText('Up Next (3) →')).toBeInTheDocument();
+
+    // Advancing via next() moves Midnight Signal into collapsible Played Earlier (1) & leaves Up Next (2)
+    await usePlaybackStore.getState().next();
+    expect(usePlaybackStore.getState().currentTrack?.id).toBe('t2');
+    expect(usePlaybackStore.getState().status.queueIndex).toBe(1);
+    expect(screen.getByText('Up Next (2) →')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Queue \(2\)/i })).toBeInTheDocument();
+    const earlierToggle = screen.getByRole('button', { name: /Played Earlier \(1\)/i });
+    expect(earlierToggle).toBeInTheDocument();
+    fireEvent.click(earlierToggle);
+    expect(screen.getAllByText('Midnight Signal').length).toBeGreaterThanOrEqual(1);
+
+    // Clear Queue preserves Now Playing t2 and drops Up Next + Earlier -> Up Next (0)
     await usePlaybackStore.getState().clearQueue();
-    expect(usePlaybackStore.getState().currentTrack?.id).toBe('t1');
-    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1']);
+    expect(usePlaybackStore.getState().currentTrack?.id).toBe('t2');
+    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t2']);
+    expect(usePlaybackStore.getState().status.queueIndex).toBe(0);
+    expect(screen.getByRole('tab', { name: /Queue \(0\)/i })).toBeInTheDocument();
+    expect(screen.getByText('Up Next (0) →')).toBeInTheDocument();
   });
 
   it('resizes sidebar continuously without stale drag closure and keeps expand trigger visible when collapsed', () => {
@@ -329,5 +385,197 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
 
     expect(usePlaybackStore.getState().currentTrack?.id).toBe('t1');
     expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1', 't2']);
+  });
+
+  it('toggles custom SpotCheckbox state cleanly for multi-track selection in Library', () => {
+    render(<App />);
+    fireEvent.click(screen.getByText('Browse Library (0)'));
+
+    const checkbox = screen.getByRole('checkbox', { name: 'Select Midnight Signal' });
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox.closest('label')?.querySelector('.spot-checkbox')).not.toHaveClass('is-checked');
+
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    expect(checkbox.closest('label')?.querySelector('.spot-checkbox')).toHaveClass('is-checked');
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+  });
+
+  it('opens Artist BranchedMenu on artist click, uses Circular Context Menu, renders theme-colored seeker dot, and remembers user preferences', () => {
+    const firstTrack = {
+      ...useLibraryStore.getState().tracks[0],
+      trackNumber: 1,
+    };
+    const secondTrack = {
+      ...firstTrack,
+      id: 't2',
+      path: 'C:/Music/Orbit.flac',
+      title: 'Orbit Echo',
+      album: 'Solar Horizon',
+      trackNumber: 2,
+    };
+    useLibraryStore.setState({
+      tracks: [firstTrack, secondTrack],
+      artists: [
+        {
+          artist: 'Northbound',
+          trackCount: 2,
+          albumCount: 2,
+          representativeTrackId: 't1',
+        },
+      ],
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByText('Browse Library (0)'));
+    fireEvent.click(screen.getByRole('tab', { name: /Artists \(1\)/i }));
+
+    // Left-click Artist -> expands BranchedMenu showing tracks across artist releases
+    const artistCard = screen.getByRole('button', { name: 'Artist Northbound' });
+    fireEvent.click(artistCard);
+
+    expect(screen.getByTestId('artist-branched-panel')).toBeInTheDocument();
+    expect(screen.getByText('1. Midnight Signal')).toBeInTheDocument();
+    expect(screen.getByText('2. Orbit Echo')).toBeInTheDocument();
+
+    // Right-click branched track -> opens Circular Context Menu and plays single track
+    const branchedTrackBtn = screen.getByRole('button', { name: /2\. Orbit Echo/i });
+    fireEvent.contextMenu(branchedTrackBtn, { clientX: 340, clientY: 260 });
+    expect(screen.getByRole('menu', { name: 'Radial Quick Actions' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Play Track' }));
+    expect(usePlaybackStore.getState().currentTrack?.id).toBe('t2');
+    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t2']);
+
+    // Right-click Artist -> Circular Context Menu Play Artist queues all artist tracks
+    fireEvent.contextMenu(artistCard, { clientX: 280, clientY: 220 });
+    expect(screen.getByRole('menu', { name: 'Radial Quick Actions' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Play Artist' }));
+    expect(usePlaybackStore.getState().currentTrack?.id).toBe('t1');
+    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1', 't2']);
+
+    // Verify Seeker's dot uses var(--accent) (Music Green / Studio Black)
+    const slider = screen.getByRole('slider', { name: 'Seek playback position' });
+    const thumbDot = slider.querySelector('[aria-hidden="true"].rounded-full.w-3\\.5.h-3\\.5');
+    expect(thumbDot).toBeInTheDocument();
+    expect(thumbDot).toHaveClass('bg-[var(--accent)]');
+
+    // Verify user preferences save into settings & hydrate back across launches cleanly
+    fireEvent.click(screen.getByRole('tab', { name: /All Tracks/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
+    expect(useSettingsStore.getState().settings.libraryLayout).toBe('grid');
+    expect(useSettingsStore.getState().settings.defaultLibraryView).toBe('tracks');
+
+    hydrateStoresFromSettings({
+      ...useSettingsStore.getState().settings,
+      activeRoute: 'library',
+      defaultLibraryView: 'artists',
+      sidebarWidth: 290,
+      sidebarCollapsed: true,
+      rightPanel: 'queue',
+      smartSortTargetRoot: 'D:/SortedMusic',
+    });
+    expect(useAppStore.getState().route).toBe('library');
+    expect(useAppStore.getState().libraryTab).toBe('artists');
+    expect(useAppStore.getState().sidebarWidth).toBe(290);
+    expect(useAppStore.getState().sidebarCollapsed).toBe(true);
+    expect(useAppStore.getState().rightPanel).toBe('queue');
+  });
+
+  it('opens custom TrackContextMenu when right-clicking Queue tracks and Full Player context menu inside Full Player', () => {
+    const secondTrack = {
+      ...useLibraryStore.getState().tracks[0],
+      id: 't2',
+      path: 'C:/Music/Orbit.flac',
+      title: 'Orbit Echo',
+    };
+    useLibraryStore.setState((s) => ({
+      tracks: [...s.tracks, secondTrack],
+    }));
+
+    render(<App />);
+    fireEvent.click(screen.getByText('Browse Library (0)'));
+    fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
+    fireEvent.click(screen.getByLabelText('Queue Orbit Echo'));
+
+    fireEvent.click(screen.getByLabelText('Open full player'));
+    const fullPlayerDialog = screen.getByRole('dialog', { name: 'Full Player' });
+    expect(fullPlayerDialog).toBeInTheDocument();
+
+    // Right-click queued track row inside Full Player -> opens Spot TrackContextMenu with Remove from Queue
+    const queuedBtn = within(fullPlayerDialog).getAllByRole('button', { name: /Orbit Echo/i })[0];
+    fireEvent.contextMenu(queuedBtn, { clientX: 600, clientY: 320 });
+
+    const queueItemMenu = screen.getByRole('menu', { name: 'Actions for Orbit Echo' });
+    expect(queueItemMenu).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Remove from Queue' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add to Favorites' }));
+    expect(useLibraryStore.getState().tracks.find((t) => t.id === 't2')?.isFavorite).toBe(true);
+
+    // Right-click empty Full Player workspace -> opens Full Player ContextMenu instead of browser menu
+    fireEvent.contextMenu(fullPlayerDialog, { clientX: 200, clientY: 200 });
+    expect(screen.getByRole('menuitem', { name: /Close Full Player/i })).toBeInTheDocument();
+  });
+
+  it('renders Application & Updates Settings card, keeps auto-check off by default, and displays UpdateNotice banner & progress', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+
+    const updatesSection = screen.getByRole('region', { name: 'Application and Updates' });
+    expect(within(updatesSection).getByText('Signed Tauri Updater')).toBeInTheDocument();
+    expect(within(updatesSection).getByText(/Windows NSIS & Linux Release Feed/i)).toBeInTheDocument();
+
+    const autoCheckToggle = within(updatesSection).getByRole('checkbox', {
+      name: 'Check for updates on launch',
+    });
+    expect(autoCheckToggle).not.toBeChecked();
+    fireEvent.click(autoCheckToggle);
+    expect(autoCheckToggle).toBeChecked();
+    expect(useSettingsStore.getState().settings.autoCheckUpdates).toBe(true);
+
+    // Simulate an available update from GitHub Releases
+    useUpdaterStore.setState({
+      status: 'available',
+      newVersion: '0.2.0',
+      releaseDate: '2026-11-27T00:00:00Z',
+      releaseNotes: '- Signed Windows NSIS installer icon\n- Linux DEB & AppImage updates',
+      bannerDismissed: false,
+    });
+
+    const noticeBanner = await screen.findByRole('status', {
+      name: 'Application Update Notification',
+    });
+    expect(within(noticeBanner).getByText('Spot v0.2.0 Available')).toBeInTheDocument();
+
+    fireEvent.click(within(noticeBanner).getByRole('button', { name: /Release Notes/i }));
+    const notesDialog = await screen.findByRole('dialog', {
+      name: 'Release notes for Spot v0.2.0',
+    });
+    expect(within(notesDialog).getByText(/Signed Windows NSIS installer icon/i)).toBeInTheDocument();
+    fireEvent.click(within(notesDialog).getByRole('button', { name: 'Close' }));
+
+    // Transition to downloading progress -> ready state ("Restart to Update")
+    useUpdaterStore.setState({
+      status: 'downloading',
+      downloadProgress: 64,
+      downloadedBytes: 12 * 1024 * 1024,
+      totalBytes: 18 * 1024 * 1024,
+    });
+    await waitFor(() => {
+      expect(screen.getAllByText('64%').length).toBeGreaterThanOrEqual(1);
+    });
+
+    useUpdaterStore.setState({
+      status: 'ready',
+      downloadProgress: 100,
+    });
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('status', { name: 'Application Update Notification' })).getByRole(
+          'button',
+          { name: /Restart to Update/i }
+        )
+      ).toBeInTheDocument();
+    });
   });
 });

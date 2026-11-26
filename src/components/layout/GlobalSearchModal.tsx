@@ -17,6 +17,7 @@ import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import { buildContextQueueFromTrack } from '../../utils/queue';
 import { TrackArtwork } from '../library/TrackArtwork';
 import { AudioFormatBadge } from '../badges/AudioFormatBadge';
 import { RubberSegment } from '../ui/RubberSegment';
@@ -398,7 +399,7 @@ export const GlobalSearchModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            void playTrack(track);
+                            void playTrack(track, buildContextQueueFromTrack(results, track));
                             closeSearch();
                           }}
                           className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
@@ -422,7 +423,7 @@ export const GlobalSearchModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => {
-                              void playTrack(track);
+                              void playTrack(track, buildContextQueueFromTrack(results, track));
                               closeSearch();
                             }}
                             title="Play track"

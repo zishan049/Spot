@@ -38,7 +38,7 @@ const ContextMenuSubContent = React.forwardRef<
   <ContextMenuPrimitive.SubContent
     ref={ref}
     className={cn(
-      'z-50 min-w-[10rem] overflow-hidden rounded-[var(--radius-lg)] glass-panel p-1.5 text-[var(--text-primary)] shadow-[var(--shadow-elevated)]',
+      'z-[80] min-w-[10rem] overflow-hidden rounded-[var(--radius-lg)] glass-panel p-1.5 text-[var(--text-primary)] shadow-[var(--shadow-elevated)]',
       className
     )}
     {...props}
@@ -54,7 +54,7 @@ const ContextMenuContent = React.forwardRef<
     <ContextMenuPrimitive.Content
       ref={ref}
       className={cn(
-        'z-50 min-w-[13.5rem] overflow-hidden rounded-[var(--radius-lg)] glass-panel p-1.5 text-[var(--text-primary)] shadow-[var(--shadow-elevated)] animate-in fade-in-0 zoom-in-95',
+        'z-[80] min-w-[13.5rem] overflow-hidden rounded-[var(--radius-lg)] glass-panel p-1.5 text-[var(--text-primary)] shadow-[var(--shadow-elevated)] animate-in fade-in-0 zoom-in-95',
         className
       )}
       {...props}

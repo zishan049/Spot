@@ -11,8 +11,11 @@
   min-width: 120px;
   padding: 6px 12px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-default);
-  background: var(--bg-surface);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-pill-bg);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 var(--glass-shine-top);
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 500;
@@ -23,7 +26,7 @@
 .spot-glide-trigger:hover,
 .spot-glide-trigger.is-open {
   border-color: var(--accent);
-  background: var(--bg-elevated);
+  background: var(--glass-bg-hover);
 }
 
 .spot-glide-trigger:active {

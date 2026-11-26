@@ -1,20 +1,25 @@
 import React, { useMemo } from 'react';
-import { Disc3, MoreHorizontal, Pause, Play, X } from 'lucide-react';
+import { Disc3, MoreHorizontal, Pause, Play, User, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { BranchedMenu, type BranchedMenuItem } from '../../components/ui/BranchedMenu';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
-import type { AlbumSummary, TrackRow } from '../../types';
+import type { TrackRow } from '../../types';
 
-interface AlbumBranchedPanelProps {
-  album: AlbumSummary;
+export type CollectionKind = 'album' | 'artist';
+
+interface CollectionBranchedPanelProps {
+  kind: CollectionKind;
+  title: string;
+  subtitle: string;
+  representativeTrackId: string;
   tracks: TrackRow[];
   currentTrackId: string | null;
   isPlaying: boolean;
-  onPlayAlbum: (tracks: TrackRow[]) => void;
+  onPlayCollection: (tracks: TrackRow[]) => void;
   onPlayOrToggleTrack: (track: TrackRow) => void;
-  onOpenAlbumRadialMenu: (e: React.MouseEvent, album: AlbumSummary, tracks: TrackRow[]) => void;
-  onOpenTrackRadialMenu: (e: React.MouseEvent, track: TrackRow, tracks: TrackRow[]) => void;
-  onHoldTrackStart: (e: React.PointerEvent, track: TrackRow, tracks: TrackRow[]) => void;
+  onOpenCollectionRadialMenu: (e: React.MouseEvent) => void;
+  onOpenTrackRadialMenu: (e: React.MouseEvent, track: TrackRow) => void;
+  onHoldTrackStart: (e: React.PointerEvent, track: TrackRow) => void;
   onHoldCancel: (e?: React.PointerEvent) => void;
   onClose: () => void;
 }
@@ -28,35 +33,51 @@ function formatTotalDuration(ms?: number | null): string {
 }
 
 /**
- * Expandable album branch card displaying the album's sorted tracks in Spot's
- * BranchedMenu tree with single-track playback, Play Album, and Circular Context Menu triggers.
+ * Shared expandable collection branch card (used by both Album Sort and Artist Sort)
+ * displaying tracks inside Spot's BranchedMenu tree with single-track playback,
+ * full-collection playback, and Circular Context Menu triggers.
  */
-export const AlbumBranchedPanel: React.FC<AlbumBranchedPanelProps> = ({
-  album,
+export const CollectionBranchedPanel: React.FC<CollectionBranchedPanelProps> = ({
+  kind,
+  title,
+  subtitle,
+  representativeTrackId,
   tracks,
   currentTrackId,
   isPlaying,
-  onPlayAlbum,
+  onPlayCollection,
   onPlayOrToggleTrack,
-  onOpenAlbumRadialMenu,
+  onOpenCollectionRadialMenu,
   onOpenTrackRadialMenu,
   onHoldTrackStart,
   onHoldCancel,
   onClose,
 }) => {
   const trackMap = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
+  const isAlbum = kind === 'album';
+  const playActionLabel = isAlbum ? 'Play Album' : 'Play Artist';
+  const playAriaLabel = isAlbum ? `Play album ${title}` : `Play artist ${title}`;
+  const menuAriaLabel = isAlbum
+    ? `Circular actions menu for album ${title}`
+    : `Circular actions menu for artist ${title}`;
 
   const branchItems = useMemo<BranchedMenuItem[]>(
     () => [
       {
-        value: `album:${album.album}`,
-        label: `${album.album} — Tracks (${tracks.length})`,
-        icon: <Disc3 className="w-4 h-4 text-[var(--accent)]" />,
+        value: `${kind}:${title}`,
+        label: `${title} — Tracks (${tracks.length})`,
+        icon: isAlbum ? (
+          <Disc3 className="w-4 h-4 text-[var(--accent)]" />
+        ) : (
+          <User className="w-4 h-4 text-[var(--accent)]" />
+        ),
         children: tracks.map((t, index) => {
           const trackIsCurrent = currentTrackId === t.id;
           const trackIsPlaying = trackIsCurrent && isPlaying;
-          const num = t.trackNumber ?? index + 1;
-          const ext = t.audio.codec?.toUpperCase() || t.audio.fileExtension?.toUpperCase() || '';
+          const num = isAlbum ? (t.trackNumber ?? index + 1) : index + 1;
+          const metaBadge = isAlbum
+            ? t.audio.codec?.toUpperCase() || t.audio.fileExtension?.toUpperCase() || ''
+            : t.album;
           return {
             value: t.id,
             label: `${num}. ${t.title}`,
@@ -65,18 +86,20 @@ export const AlbumBranchedPanel: React.FC<AlbumBranchedPanelProps> = ({
             ) : (
               <Play className="w-3.5 h-3.5" />
             ),
-            badge: ext ? `${ext} · ${formatTotalDuration(t.audio.durationMs)}` : formatTotalDuration(t.audio.durationMs),
+            badge: metaBadge
+              ? `${metaBadge} · ${formatTotalDuration(t.audio.durationMs)}`
+              : formatTotalDuration(t.audio.durationMs),
           };
         }),
       },
     ],
-    [album.album, tracks, currentTrackId, isPlaying]
+    [kind, isAlbum, title, tracks, currentTrackId, isPlaying]
   );
 
   return (
     <motion.section
-      aria-label={`Tracks in ${album.album}`}
-      data-testid="album-branched-panel"
+      aria-label={`Tracks in ${title}`}
+      data-testid={isAlbum ? 'album-branched-panel' : 'artist-branched-panel'}
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6 }}
@@ -85,18 +108,10 @@ export const AlbumBranchedPanel: React.FC<AlbumBranchedPanelProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3.5 min-w-0">
-          <TrackArtwork
-            trackId={album.representativeTrackId}
-            alt={album.album}
-            sizeClass="w-14 h-14"
-          />
+          <TrackArtwork trackId={representativeTrackId} alt={title} sizeClass="w-14 h-14" />
           <div className="min-w-0">
-            <h3 className="font-display text-lg font-bold truncate">{album.album}</h3>
-            <p className="text-xs text-[var(--text-secondary)] truncate">
-              {album.artist} • {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'} •{' '}
-              {formatTotalDuration(album.totalDurationMs)}
-              {album.year ? ` • ${album.year}` : ''}
-            </p>
+            <h3 className="font-display text-lg font-bold truncate">{title}</h3>
+            <p className="text-xs text-[var(--text-secondary)] truncate">{subtitle}</p>
           </div>
         </div>
 
@@ -104,18 +119,18 @@ export const AlbumBranchedPanel: React.FC<AlbumBranchedPanelProps> = ({
           <button
             type="button"
             disabled={tracks.length === 0}
-            onClick={() => onPlayAlbum(tracks)}
-            aria-label={`Play album ${album.album}`}
+            onClick={() => onPlayCollection(tracks)}
+            aria-label={playAriaLabel}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[var(--radius-pill)] bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer transition-colors"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            <span>Play Album</span>
+            <span>{playActionLabel}</span>
           </button>
 
           <button
             type="button"
-            onClick={(e) => onOpenAlbumRadialMenu(e, album, tracks)}
-            aria-label={`Circular actions menu for album ${album.album}`}
+            onClick={onOpenCollectionRadialMenu}
+            aria-label={menuAriaLabel}
             title="Open Circular Menu"
             className="glass-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-pill)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
           >
@@ -126,7 +141,7 @@ export const AlbumBranchedPanel: React.FC<AlbumBranchedPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label={`Close ${album.album} tracks`}
+            aria-label={`Close ${title} tracks`}
             className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
@@ -136,7 +151,7 @@ export const AlbumBranchedPanel: React.FC<AlbumBranchedPanelProps> = ({
 
       {tracks.length === 0 ? (
         <p className="text-xs text-[var(--text-secondary)] px-1">
-          No indexed tracks matched this album.
+          No indexed tracks matched this {kind}.
         </p>
       ) : (
         <BranchedMenu
@@ -155,11 +170,11 @@ export const AlbumBranchedPanel: React.FC<AlbumBranchedPanelProps> = ({
             if (!track) return;
             e.preventDefault();
             e.stopPropagation();
-            onOpenTrackRadialMenu(e, track, tracks);
+            onOpenTrackRadialMenu(e, track);
           }}
           onItemPointerDown={(kid, e) => {
             const track = trackMap.get(kid.value);
-            if (track) onHoldTrackStart(e, track, tracks);
+            if (track) onHoldTrackStart(e, track);
           }}
           onItemPointerMove={(_, e) => onHoldCancel(e)}
           onItemPointerUp={() => onHoldCancel()}
@@ -172,7 +187,7 @@ export const AlbumBranchedPanel: React.FC<AlbumBranchedPanelProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onOpenTrackRadialMenu(e, track, tracks);
+                  onOpenTrackRadialMenu(e, track);
                 }}
                 aria-label={`Circular actions menu for ${track.title}`}
                 title="Track actions (Circular Menu)"

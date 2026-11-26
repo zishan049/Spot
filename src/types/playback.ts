@@ -13,6 +13,8 @@ export type RepeatMode = 'off' | 'one' | 'all';
 export interface PlaybackStatus {
   state: PlaybackState;
   currentTrackId: string | null;
+  queueIndex?: number | null;
+  explicitQueueIndices?: number[];
   positionMs: number;
   durationMs: number;
   volume: number;

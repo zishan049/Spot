@@ -4,6 +4,7 @@ import { isTauriRuntime, libraryCommands } from '../../services/ipc';
 import { useAppStore } from '../../stores/useAppStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
+import { buildContextQueueFromTrack } from '../../utils/queue';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
 import { AudioFormatBadge } from '../../components/badges/AudioFormatBadge';
 import { RubberSegment } from '../../components/ui/RubberSegment';
@@ -203,7 +204,9 @@ export const SearchView: React.FC = () => {
               >
                 <button
                   type="button"
-                  onClick={() => void playTrack(track)}
+                  onClick={() =>
+                    void playTrack(track, buildContextQueueFromTrack(results, track))
+                  }
                   className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                 >
                   <TrackArtwork
@@ -223,7 +226,9 @@ export const SearchView: React.FC = () => {
                   <AudioFormatBadge audio={track.audio} size="xs" />
                   <button
                     type="button"
-                    onClick={() => void playTrack(track)}
+                    onClick={() =>
+                      void playTrack(track, buildContextQueueFromTrack(results, track))
+                    }
                     title="Play track"
                     aria-label={`Play ${track.title}`}
                     className="p-1.5 rounded text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer"

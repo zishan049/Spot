@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   Clock,
   Edit3,
   FolderOpen,
@@ -13,6 +15,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useAppStore, type RightPanelMode } from '../../stores/useAppStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
+import { partitionQueue } from '../../utils/queue';
 import { AudioFormatBadge } from '../badges/AudioFormatBadge';
 import { AudioQualityBadge } from '../badges/AudioQualityBadge';
 import { TrackArtwork } from '../library/TrackArtwork';
@@ -62,6 +65,8 @@ export const RightPanel: React.FC = () => {
   const [album, setAlbum] = useState('');
   const [genre, setGenre] = useState('');
 
+  const [showEarlier, setShowEarlier] = useState(false);
+
   useEffect(() => {
     setEditingMeta(false);
     if (inspectedTrack) {
@@ -98,15 +103,13 @@ export const RightPanel: React.FC = () => {
       ? Math.min(100, Math.max(0, (clampedPosMs / totalDurMs) * 100))
       : 0;
 
-  // Exclude active Now Playing item from Up Next list (showing only upcoming queued tracks)
-  const currentQueueIdx = currentTrack
-    ? queue.findIndex((t) => t.id === currentTrack.id)
-    : -1;
-  const upNextItems = queue
-    .map((track, origIdx) => ({ track, origIdx }))
-    .filter(({ origIdx }) =>
-      currentQueueIdx >= 0 ? origIdx > currentQueueIdx : true
-    );
+  // Partition queue into Played Earlier, active Now Playing, and Up Next using exact queueIndex
+  const { earlierItems, upNextItems } = partitionQueue(
+    queue,
+    currentTrack?.id ?? null,
+    status.queueIndex,
+    status.explicitQueueIndices
+  );
 
   return (
     <aside
@@ -228,7 +231,7 @@ export const RightPanel: React.FC = () => {
                 Up Next ({upNextItems.length}) →
               </button>
 
-              {upNextItems.length > 0 && (
+              {(upNextItems.length > 0 || earlierItems.length > 0) && (
                 <FuseButton
                   size="sm"
                   label="Clear"
@@ -258,7 +261,7 @@ export const RightPanel: React.FC = () => {
               </div>
             ) : (
               <ul className="space-y-1.5">
-                {upNextItems.map(({ track: t, origIdx }) => (
+                {upNextItems.map(({ track: t, origIdx, isExplicit }) => (
                   <li key={`${t.id}-${origIdx}`}>
                     <SwipeRow
                       height={52}
@@ -287,7 +290,14 @@ export const RightPanel: React.FC = () => {
                             sizeClass="w-8 h-8"
                           />
                           <div className="min-w-0">
-                            <div className="text-xs font-medium truncate">{t.title}</div>
+                            <div className="text-xs font-medium truncate flex items-center gap-1.5">
+                              <span className="truncate">{t.title}</span>
+                              {isExplicit && (
+                                <span className="shrink-0 text-[9px] uppercase tracking-wide px-1 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] font-mono-tech">
+                                  Queued
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-[var(--text-secondary)] truncate">
                               {t.artist}
                             </div>
@@ -312,6 +322,56 @@ export const RightPanel: React.FC = () => {
                   </li>
                 ))}
               </ul>
+            )}
+
+            {earlierItems.length > 0 && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowEarlier((v) => !v)}
+                  aria-expanded={showEarlier}
+                  className="w-full flex items-center justify-between text-[10px] uppercase font-bold tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                >
+                  <span>Played Earlier ({earlierItems.length})</span>
+                  {showEarlier ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                {showEarlier && (
+                  <ul className="space-y-1">
+                    {earlierItems.map(({ track: t, origIdx }) => (
+                      <li key={`earlier-${t.id}-${origIdx}`}>
+                        <button
+                          type="button"
+                          onClick={() => void playQueueIndex(origIdx)}
+                          className="w-full px-2 py-1.5 rounded-[var(--radius-md)] opacity-70 hover:opacity-100 hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 text-left cursor-pointer transition-all"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <TrackArtwork
+                              trackId={t.id}
+                              hasArtwork={t.hasArtwork}
+                              alt={t.album}
+                              sizeClass="w-7 h-7"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium truncate">{t.title}</div>
+                              <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                                {t.artist}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-mono-tech text-[var(--text-muted)] shrink-0">
+                            {formatDuration(t.audio.durationMs)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
           </motion.div>
         )}
