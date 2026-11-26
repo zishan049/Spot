@@ -97,6 +97,11 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Check Rust build & tests
+      - name: Check Rust build & tests (Windows)
+        if: runner.os == 'Windows'
+        run: npm run test:rust
+
+      - name: Check Rust build & tests (Linux)
+        if: runner.os != 'Windows'
         working-directory: src-tauri
         run: cargo test
