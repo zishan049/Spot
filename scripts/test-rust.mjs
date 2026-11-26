@@ -22,7 +22,7 @@ if (build.status !== 0) {
 const depsDir = path.resolve('src-tauri/target/debug/deps');
 const candidates = fs
   .readdirSync(depsDir)
-  .filter((name) => /^spot_desktop_lib-.*\.exe$/i.test(name))
+  .filter((name) => /^spot_lib-.*\.exe$/i.test(name))
   .map((name) => {
     const full = path.join(depsDir, name);
     return { full, mtime: fs.statSync(full).mtimeMs };
@@ -30,7 +30,7 @@ const candidates = fs
   .sort((a, b) => b.mtime - a.mtime);
 
 if (candidates.length === 0) {
-  console.error('Could not locate compiled spot_desktop_lib test binary.');
+  console.error('Could not locate compiled spot_lib test binary.');
   process.exit(1);
 }
 

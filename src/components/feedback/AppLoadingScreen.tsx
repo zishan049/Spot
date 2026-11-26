@@ -69,7 +69,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ themeOverrid
     <motion.div
       role="status"
       aria-live="polite"
-      aria-label="Loading Spot Desktop"
+      aria-label="Loading Spot"
       data-testid="app-loading-screen"
       data-theme-mode={theme}
       data-reduced-motion={reducedMotion ? 'true' : 'false'}

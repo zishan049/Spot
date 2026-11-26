@@ -113,7 +113,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
       settings: { ...s.settings, onboardingCompleted: false },
     }));
     render(<App />);
-    expect(screen.getByRole('dialog', { name: /Spot Desktop First Launch Setup/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Spot First Launch Setup/i })).toBeInTheDocument();
     fireEvent.click(screen.getByText('Skip setup'));
     expect(useSettingsStore.getState().settings.onboardingCompleted).toBe(true);
   });

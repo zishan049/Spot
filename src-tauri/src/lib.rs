@@ -250,7 +250,7 @@ pub fn run() {
             restore_spot_backup,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Spot Desktop");
+        .expect("error while running Spot");
 }
 
 #[cfg(test)]

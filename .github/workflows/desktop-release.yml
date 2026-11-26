@@ -82,7 +82,7 @@ jobs:
           tagName: ${{ github.event.inputs.version || github.ref_name }}
           releaseName: 'Spot ${{ github.event.inputs.version || github.ref_name }}'
           releaseBody: |
-            ## Spot Desktop ${{ github.event.inputs.version || github.ref_name }}
+            ## Spot ${{ github.event.inputs.version || github.ref_name }}
 
             ### Highlights
             - Offline-first local music library, PlayCards, Smart Sort, and gapless playback

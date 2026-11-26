@@ -35,7 +35,7 @@ export const FirstLaunchWizard: React.FC = () => {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Spot Desktop First Launch Setup"
+      aria-label="Spot First Launch Setup"
       className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
     >
       <motion.div

@@ -1,5 +1,5 @@
 ; ─────────────────────────────────────────────
-; Spot Desktop – NSIS installer hooks
+; Spot – NSIS installer hooks
 ; ─────────────────────────────────────────────
 ; Referenced from tauri.conf.json -> bundle.windows.nsis.installerHooks.
 ; Ensures Spot's own installerIcon wraps setup cleanly and silent updater

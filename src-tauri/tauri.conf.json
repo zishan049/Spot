@@ -42,7 +42,7 @@
     "targets": "all",
     "createUpdaterArtifacts": true,
     "category": "Music",
-    "shortDescription": "Spot Desktop — Local Music Library & Player",
+    "shortDescription": "Spot — Local Music Library & Player",
     "longDescription": "Your music. Your device. Nothing else. Offline-first local music library and player.",
     "icon": [
       "icons/32x32.png",

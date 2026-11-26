@@ -1,12 +1,12 @@
 [package]
-name = "spot-desktop"
+name = "spot"
 version = "0.1.0"
-description = "Spot Desktop — Offline-first local music library and player"
+description = "Spot — Offline-first local music library and player"
 authors = ["Spot"]
 edition = "2021"
 
 [lib]
-name = "spot_desktop_lib"
+name = "spot_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]
