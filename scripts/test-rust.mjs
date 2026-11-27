@@ -1,9 +1,18 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const manifestPath = path.resolve('src-tauri/Cargo.toml');
-const rustcArgs = ['rustc', '--lib', '--profile', 'test', '--manifest-path', manifestPath, '--'];
+const rustcArgs = [
+  'rustc',
+  '--lib',
+  '--profile',
+  'test',
+  '--manifest-path',
+  manifestPath,
+  '--message-format=json-render-diagnostics',
+  '--',
+];
 
 if (process.platform === 'win32') {
   rustcArgs.push(
@@ -14,24 +23,55 @@ if (process.platform === 'win32') {
   );
 }
 
-const build = spawnSync('cargo', rustcArgs, { stdio: 'inherit' });
+const build = spawnSync('cargo', rustcArgs, {
+  stdio: ['inherit', 'pipe', 'inherit'],
+  encoding: 'utf8',
+  maxBuffer: 64 * 1024 * 1024,
+});
+
+if (build.error) {
+  console.error(build.error);
+  process.exit(1);
+}
 if (build.status !== 0) {
   process.exit(build.status ?? 1);
 }
 
-const depsDir = path.resolve('src-tauri/target/debug/deps');
-const candidates = fs
-  .readdirSync(depsDir)
-  .filter((name) => /^spot_lib-.*\.exe$/i.test(name))
-  .map((name) => {
-    const full = path.join(depsDir, name);
-    return { full, mtime: fs.statSync(full).mtimeMs };
-  })
-  .sort((a, b) => b.mtime - a.mtime);
+function findTestExecutable(stdout) {
+  const expectedManifest = manifestPath.toLowerCase();
+  let executable = null;
 
-if (candidates.length === 0) {
-  console.error('Could not locate compiled spot_lib test binary.');
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('{')) continue;
+    try {
+      const msg = JSON.parse(trimmed);
+      if (
+        msg.reason === 'compiler-artifact' &&
+        msg.profile?.test === true &&
+        typeof msg.executable === 'string' &&
+        msg.executable.length > 0 &&
+        (!msg.manifest_path || path.resolve(msg.manifest_path).toLowerCase() === expectedManifest)
+      ) {
+        executable = msg.executable;
+      }
+    } catch {
+      // Ignore non-JSON stdout lines from build scripts
+    }
+  }
+
+  return executable;
+}
+
+const executable = findTestExecutable(build.stdout ?? '');
+if (!executable || !fs.existsSync(executable)) {
+  console.error('Could not locate compiled Rust lib test binary from Cargo output.');
   process.exit(1);
 }
 
-execFileSync(candidates[0].full, { stdio: 'inherit' });
+const testRun = spawnSync(executable, process.argv.slice(2), { stdio: 'inherit' });
+if (testRun.error) {
+  console.error(testRun.error);
+  process.exit(1);
+}
+process.exit(testRun.status ?? 1);
