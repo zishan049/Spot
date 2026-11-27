@@ -60,6 +60,14 @@ const VALID_RIGHT_PANELS = new Set<RightPanelMode>([
 const VALID_MINI_OVERRIDES = new Set<MiniPlayerOverride>(['auto', 'shown', 'hidden']);
 const VALID_FULL_TABS = new Set<FullPlayerTab>(['queue', 'lyrics', 'credits', 'details']);
 
+const RIGHT_PANEL_DEFAULT_WIDTH = 340;
+const RIGHT_PANEL_MIN_WIDTH = 308;
+const RIGHT_PANEL_MAX_WIDTH = 480;
+
+function clampRightPanelWidth(width: number): number {
+  return Math.max(RIGHT_PANEL_MIN_WIDTH, Math.min(RIGHT_PANEL_MAX_WIDTH, Math.round(width)));
+}
+
 function persistUiPref(patch: Partial<AppSettings>, delayMs = 80) {
   const settingsState = useSettingsStore.getState();
   if (!settingsState.loaded) return;
@@ -125,7 +133,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   rightPanel: 'closed',
   sidebarWidth: 236,
   sidebarCollapsed: false,
-  rightPanelWidth: 340,
+  rightPanelWidth: RIGHT_PANEL_DEFAULT_WIDTH,
   selectedTrackId: null,
   selectedPlayCardId: null,
   isFullPlayerOpen: false,
@@ -219,13 +227,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setRightPanelWidth: (width) => {
-    const clamped = Math.max(268, Math.min(480, Math.round(width)));
+    const clamped = clampRightPanelWidth(width);
     set({ rightPanelWidth: clamped });
     persistUiPref({ rightPanelWidth: clamped }, 240);
   },
 
   resizeRightPanelBy: (deltaX) => {
-    const clamped = Math.max(268, Math.min(480, Math.round(get().rightPanelWidth + deltaX)));
+    const clamped = clampRightPanelWidth(get().rightPanelWidth + deltaX);
     set({ rightPanelWidth: clamped });
     persistUiPref({ rightPanelWidth: clamped }, 240);
   },
@@ -263,7 +271,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       rightPanel,
       sidebarWidth: Math.max(196, Math.min(340, settings.sidebarWidth || 236)),
       sidebarCollapsed: Boolean(settings.sidebarCollapsed),
-      rightPanelWidth: Math.max(268, Math.min(480, settings.rightPanelWidth || 340)),
+      rightPanelWidth: clampRightPanelWidth(
+        settings.rightPanelWidth || RIGHT_PANEL_DEFAULT_WIDTH
+      ),
       miniPlayerOverride,
       fullPlayerTab,
     });
@@ -275,7 +285,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         isInitializing: false,
         health: {
-          appVersion: '0.1.0-preview',
+          appVersion: '0.1.1-preview',
           schemaVersion: 3,
           dataDir: 'Browser preview',
           dbDir: 'Browser preview',

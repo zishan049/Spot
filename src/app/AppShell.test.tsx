@@ -25,7 +25,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     }));
     useUpdaterStore.setState({
       status: 'idle',
-      currentVersion: '0.1.0',
+      currentVersion: '0.1.1',
       newVersion: null,
       releaseDate: null,
       releaseNotes: null,

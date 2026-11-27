@@ -85,3 +85,25 @@
 [data-theme="studio"] .spot-rubber-btn.is-active .spot-rubber-badge {
   background: rgba(255, 255, 255, 0.18);
 }
+
+.spot-rubber-segment.right-drawer-tabs {
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px;
+  gap: 2px;
+}
+
+.spot-rubber-segment.right-drawer-tabs .spot-rubber-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.spot-rubber-segment.right-drawer-tabs .spot-rubber-label {
+  gap: 4px;
+}
+
+.spot-rubber-segment.right-drawer-tabs .spot-rubber-badge {
+  font-size: 9.5px;
+  padding: 1px 5px;
+}

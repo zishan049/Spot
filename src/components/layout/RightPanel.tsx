@@ -123,11 +123,12 @@ export const RightPanel: React.FC = () => {
       style={{ width: `${rightPanelWidth}px` }}
       className="h-full shrink-0 bg-[var(--bg-sidebar)]/90 backdrop-blur-2xl border-l border-[var(--border-subtle)] flex flex-col overflow-hidden select-none z-20"
     >
-      {/* SyncD-style compact Drawer Header with RubberSegment Animation */}
-      <div className="h-12 px-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 shrink-0 bg-[var(--bg-surface)]/45">
+      {/* Compact Drawer Header with Single-Row RubberSegment Tabs */}
+      <div className="h-12 px-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-1.5 shrink-0 bg-[var(--bg-surface)]/45 overflow-hidden">
         <RubberSegment<DrawerTab>
           ariaLabel="Drawer sections"
           size="sm"
+          className="right-drawer-tabs"
           value={activeTab}
           onChange={setRightPanel}
           options={[
@@ -169,83 +170,97 @@ export const RightPanel: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.14, ease: 'easeOut' }}
-            className="flex-1 overflow-y-auto p-3.5 pb-8 flex flex-col gap-4"
+            className="flex-1 min-h-0 flex flex-col overflow-hidden"
           >
-            {/* Now Playing Glass Card with edge-to-edge full-height background playback progress */}
-            <div className="space-y-1.5">
-              <div className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-muted)]">
-                Now Playing
-              </div>
-              {currentTrack ? (
-                <div className="relative overflow-hidden rounded-[var(--radius-md)] border border-[var(--glass-border)] bg-[var(--glass-bg)] p-2.5 shadow-sm">
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--accent)]/20 transition-[width] duration-200"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                  <div className="relative z-10 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <TrackArtwork
-                          trackId={currentTrack.id}
-                          hasArtwork={currentTrack.hasArtwork}
-                          alt={currentTrack.album}
-                          sizeClass="w-10 h-10"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                            {currentTrack.title}
-                          </p>
-                          <p className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
-                            {currentTrack.artist}
-                          </p>
+            {/* Pinned Now Playing + Up Next Controls */}
+            <div
+              data-testid="right-drawer-now-playing-pinned"
+              className="shrink-0 px-3.5 pt-3.5 pb-3 border-b border-[var(--border-subtle)] space-y-3 bg-[var(--bg-sidebar)]/35"
+            >
+              {/* Now Playing Glass Card with edge-to-edge full-height background playback progress */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-muted)]">
+                  Now Playing
+                </div>
+                {currentTrack ? (
+                  <div className="relative overflow-hidden rounded-[var(--radius-md)] border border-[var(--glass-border)] bg-[var(--glass-bg)] p-2.5 shadow-sm">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--accent)]/20 transition-[width] duration-200"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                    <div className="relative z-10 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <TrackArtwork
+                            trackId={currentTrack.id}
+                            hasArtwork={currentTrack.hasArtwork}
+                            alt={currentTrack.album}
+                            sizeClass="w-10 h-10"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                              {currentTrack.title}
+                            </p>
+                            <p className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                              {currentTrack.artist}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <AudioFormatBadge audio={currentTrack.audio} size="xs" />
+                          <span className="text-[10px] font-mono-tech uppercase text-[var(--accent)]">
+                            {status.state}
+                          </span>
                         </div>
                       </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <AudioFormatBadge audio={currentTrack.audio} size="xs" />
-                        <span className="text-[10px] font-mono-tech uppercase text-[var(--accent)]">
-                          {status.state}
+                      <div className="flex items-center justify-between text-[10px] font-mono-tech text-[var(--text-muted)]">
+                        <span>{formatDuration(clampedPosMs)}</span>
+                        <span>
+                          {Math.round(progressPct)}% • {formatDuration(totalDurMs)}
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between text-[10px] font-mono-tech text-[var(--text-muted)]">
-                      <span>{formatDuration(clampedPosMs)}</span>
-                      <span>
-                        {Math.round(progressPct)}% • {formatDuration(totalDurMs)}
-                      </span>
-                    </div>
                   </div>
-                </div>
-              ) : (
-                <p className="text-xs text-[var(--text-muted)] italic">Nothing currently playing</p>
-              )}
+                ) : (
+                  <p className="text-xs text-[var(--text-muted)] italic">
+                    Nothing currently playing
+                  </p>
+                )}
+              </div>
+
+              {/* Up Next Header + FuseButton Clear (only shows upcoming tracks after currentTrack) */}
+              <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => openLibraryBranch('queue')}
+                  className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer transition-colors"
+                >
+                  Up Next ({upNextItems.length}) →
+                </button>
+
+                {(upNextItems.length > 0 || earlierItems.length > 0) && (
+                  <FuseButton
+                    size="sm"
+                    label="Clear"
+                    undoLabel="Undo"
+                    doneLabel="Cleared"
+                    commitOn="fuseEnd"
+                    pauseOnHover={false}
+                    undoWindow={2800}
+                    onCommit={() => {
+                      void clearQueue();
+                    }}
+                  />
+                )}
+              </div>
             </div>
 
-            {/* Up Next Header + FuseButton Clear (only shows upcoming tracks after currentTrack) */}
-            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
-              <button
-                type="button"
-                onClick={() => openLibraryBranch('queue')}
-                className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer transition-colors"
-              >
-                Up Next ({upNextItems.length}) →
-              </button>
-
-              {(upNextItems.length > 0 || earlierItems.length > 0) && (
-                <FuseButton
-                  size="sm"
-                  label="Clear"
-                  undoLabel="Undo"
-                  doneLabel="Cleared"
-                  commitOn="fuseEnd"
-                  pauseOnHover={false}
-                  undoWindow={2800}
-                  onCommit={() => {
-                    void clearQueue();
-                  }}
-                />
-              )}
-            </div>
+            {/* Independently Scrollable Up Next + Played Earlier List */}
+            <div
+              data-testid="right-drawer-queue-scroll"
+              className="flex-1 min-h-0 overflow-y-auto px-3.5 pt-3 pb-8 space-y-4"
+            >
 
             {upNextItems.length === 0 ? (
               <div className="text-xs text-[var(--text-secondary)] py-8 text-center space-y-1">
@@ -373,6 +388,7 @@ export const RightPanel: React.FC = () => {
                 )}
               </div>
             )}
+            </div>
           </motion.div>
         )}
 
@@ -383,7 +399,7 @@ export const RightPanel: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.14, ease: 'easeOut' }}
-            className="flex-1 overflow-y-auto p-4 pb-8 text-sm"
+            className="flex-1 min-h-0 overflow-y-auto p-4 pb-8 text-sm"
           >
             {inspectedTrack ? (
               <div className="space-y-4">
@@ -552,7 +568,7 @@ export const RightPanel: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.14, ease: 'easeOut' }}
-            className="flex-1 overflow-y-auto p-3.5 pb-8 space-y-2"
+            className="flex-1 min-h-0 overflow-y-auto p-3.5 pb-8 space-y-2"
           >
             {history.length === 0 ? (
               <div className="text-xs text-[var(--text-secondary)] py-8 text-center space-y-1">

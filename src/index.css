@@ -40,8 +40,8 @@
 @layer components {
   .glass-card {
     background: var(--glass-bg);
-    backdrop-filter: blur(11px) saturate(155%);
     -webkit-backdrop-filter: blur(11px) saturate(155%);
+    backdrop-filter: blur(11px) saturate(155%);
     border-radius: 20px;
     border: 1px solid var(--glass-border);
     box-shadow: var(--glass-shadow);
@@ -91,8 +91,8 @@
   /* Dedicated Specular Liquid-Glass Splash Frame derived from .glass-card tokens */
   .spot-splash-glass {
     background: var(--glass-bg);
-    backdrop-filter: blur(11px) saturate(155%);
     -webkit-backdrop-filter: blur(11px) saturate(155%);
+    backdrop-filter: blur(11px) saturate(155%);
     border-radius: 20px;
     border: 1px solid var(--glass-border);
     box-shadow:
@@ -148,8 +148,8 @@
 
   .glass-panel {
     background: var(--glass-panel-bg);
-    backdrop-filter: blur(14px) saturate(165%);
     -webkit-backdrop-filter: blur(14px) saturate(165%);
+    backdrop-filter: blur(14px) saturate(165%);
     border: 1px solid var(--glass-border);
     box-shadow: var(--glass-shadow);
     position: relative;
@@ -193,8 +193,8 @@
   /* Transparent Floating Liquid-Glass Dock Player */
   .glass-player {
     background: var(--glass-player-bg);
-    backdrop-filter: blur(11px) saturate(155%);
     -webkit-backdrop-filter: blur(11px) saturate(155%);
+    backdrop-filter: blur(11px) saturate(155%);
     border: 1px solid var(--glass-border);
     box-shadow: var(--glass-player-shadow);
     position: relative;
@@ -283,8 +283,8 @@
 
   .glass-pill {
     background: var(--glass-pill-bg);
-    backdrop-filter: blur(11px) saturate(155%);
     -webkit-backdrop-filter: blur(11px) saturate(155%);
+    backdrop-filter: blur(11px) saturate(155%);
     border: 1px solid var(--glass-border);
     box-shadow: var(--glass-shadow);
     position: relative;
@@ -292,8 +292,8 @@
 
   .glass-btn {
     background: var(--glass-pill-bg);
-    backdrop-filter: blur(14px) saturate(160%);
     -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
     border-radius: var(--radius-pill);
     border: 1px solid var(--glass-border);
     box-shadow:
