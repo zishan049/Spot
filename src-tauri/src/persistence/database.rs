@@ -171,6 +171,10 @@ mod tests {
             smart_sort_target_root: "D:/Music".to_string(),
             smart_sort_source_filter_id: "src-1".to_string(),
             auto_check_updates: true,
+            auto_transcribe_lyrics: false,
+            gpu_only_transcription: false,
+            transcribe_language: "ja".to_string(),
+            transcribe_model: Some("large-v3-turbo-q5_0".to_string()),
         };
         db.save_app_settings(&updated).unwrap();
 
@@ -182,6 +186,13 @@ mod tests {
         assert_eq!(reloaded.active_route, "library");
         assert_eq!(reloaded.library_sort_by, "date_added");
         assert_eq!(reloaded.smart_sort_target_root, "D:/Music");
+        assert!(!reloaded.auto_transcribe_lyrics);
+        assert!(!reloaded.gpu_only_transcription);
+        assert_eq!(reloaded.transcribe_language, "ja");
+        assert_eq!(
+            reloaded.transcribe_model.as_deref(),
+            Some("large-v3-turbo-q5_0")
+        );
 
         // Backward-compatibility check: partial legacy JSON fills sensible defaults
         db.set_setting_raw("app_settings", r#"{"theme":"studio"}"#).unwrap();
@@ -190,6 +201,10 @@ mod tests {
         assert_eq!(legacy.sidebar_width, 236);
         assert_eq!(legacy.library_layout, "list");
         assert!(legacy.artwork_ambience);
+        assert!(legacy.auto_transcribe_lyrics);
+        assert!(legacy.gpu_only_transcription);
+        assert_eq!(legacy.transcribe_language, "auto");
+        assert_eq!(legacy.transcribe_model, None);
         assert_eq!(reloaded.density, DensityMode::Compact);
         assert_eq!(reloaded.nav_layout, NavLayout::Topbar);
         assert_eq!(reloaded.profile_name.as_deref(), Some("Zishan"));

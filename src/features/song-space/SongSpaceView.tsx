@@ -38,8 +38,8 @@ export const SongSpaceView: React.FC = () => {
         <div className="space-y-1">
           <h2 className="font-display text-2xl font-bold">Song Space</h2>
           <p className="text-sm text-[var(--text-secondary)]">
-            Manage the local folders Spot indexes. Scanning reads metadata in place and never moves
-            or deletes your music files.
+            Manage the music folders Spot scans. Your files stay in place and are never moved or
+            deleted.
           </p>
         </div>
 
@@ -91,10 +91,19 @@ export const SongSpaceView: React.FC = () => {
               size={30}
             />
             <span className="flex items-center gap-2">
-              <LatticeLoader size="sm" label="Scanning Song Space" />
+              <LatticeLoader
+                size="sm"
+                label={
+                  scanProgress?.inBackground || scanProgress?.status === 'background'
+                    ? 'Background Indexing'
+                    : 'Scanning Song Space'
+                }
+              />
               {scanProgress && (
                 <span className="font-mono-tech text-xs">
-                  {scanProgress.processed} / {scanProgress.total}
+                  {scanProgress.inBackground || scanProgress.status === 'background'
+                    ? `Background: ${scanProgress.processed} / ${scanProgress.total}`
+                    : `${scanProgress.processed} / ${scanProgress.total}`}
                 </span>
               )}
             </span>

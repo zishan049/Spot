@@ -1,6 +1,6 @@
 use rusqlite::{Connection, Result};
 
-pub const LATEST_SCHEMA_VERSION: i64 = 1;
+pub const LATEST_SCHEMA_VERSION: i64 = 2;
 
 pub fn run_migrations(conn: &mut Connection) -> Result<()> {
     conn.execute_batch(
@@ -217,6 +217,26 @@ pub fn run_migrations(conn: &mut Connection) -> Result<()> {
 
             INSERT INTO schema_migrations (version, description)
             VALUES (1, 'Initial Spot Desktop relational schema');
+            ",
+        )?;
+        tx.commit()?;
+    }
+
+    if current_version < 2 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS track_lyrics (
+                track_id TEXT PRIMARY KEY,
+                mtime_signature TEXT NOT NULL,
+                document_json TEXT NOT NULL,
+                user_offset_ms INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (track_id) REFERENCES tracks(id) ON DELETE CASCADE
+            );
+
+            INSERT INTO schema_migrations (version, description)
+            VALUES (2, 'Add track_lyrics cache and user timing offset table');
             ",
         )?;
         tx.commit()?;

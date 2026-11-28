@@ -31,6 +31,10 @@ export interface AppSettings {
   smartSortTargetRoot: string;
   smartSortSourceFilterId: string;
   autoCheckUpdates: boolean;
+  autoTranscribeLyrics: boolean;
+  gpuOnlyTranscription: boolean;
+  transcribeLanguage: string;
+  transcribeModel: string | null;
 }
 
 export interface SystemHealth {
@@ -40,6 +44,8 @@ export interface SystemHealth {
   dbDir: string;
   cacheDir: string;
   artworkDir: string;
+  waveformsDir?: string;
+  modelsDir: string;
   offlineMode: boolean;
   os: string;
 }

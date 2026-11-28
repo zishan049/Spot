@@ -16,6 +16,7 @@
     RMDir /r "$INSTDIR\data"
     RMDir /r "$INSTDIR\db"
     RMDir /r "$INSTDIR\cache"
+    RMDir /r "$INSTDIR\models"
 
     RMDir "$INSTDIR"
   ${EndIf}

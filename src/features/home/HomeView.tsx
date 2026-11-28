@@ -105,8 +105,8 @@ export const HomeView: React.FC = () => {
               {greetingName ? `Welcome back, ${greetingName}` : 'Welcome to Spot'}
             </h2>
             <p className="text-sm text-[var(--text-secondary)] max-w-2xl leading-relaxed">
-              Spot indexes your local music folders in place without moving or uploading your files.
-              All core browsing, search, playback, PlayCards, and organization work offline.
+              All your local music in one place — nothing is moved or uploaded. Search, PlayCards,
+              Smart Sort, and lyrics all work right on your computer.
             </p>
           </div>
           <div className="hidden sm:block shrink-0 pt-1">

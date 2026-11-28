@@ -83,6 +83,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_transcribe_language() -> String {
+    "auto".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -138,6 +142,14 @@ pub struct AppSettings {
     pub smart_sort_source_filter_id: String,
     #[serde(default)]
     pub auto_check_updates: bool,
+    #[serde(default = "default_true")]
+    pub auto_transcribe_lyrics: bool,
+    #[serde(default = "default_true")]
+    pub gpu_only_transcription: bool,
+    #[serde(default = "default_transcribe_language")]
+    pub transcribe_language: String,
+    #[serde(default)]
+    pub transcribe_model: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -169,6 +181,10 @@ impl Default for AppSettings {
             smart_sort_target_root: String::new(),
             smart_sort_source_filter_id: String::new(),
             auto_check_updates: false,
+            auto_transcribe_lyrics: true,
+            gpu_only_transcription: true,
+            transcribe_language: default_transcribe_language(),
+            transcribe_model: None,
         }
     }
 }

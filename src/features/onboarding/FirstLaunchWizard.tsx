@@ -77,8 +77,8 @@ export const FirstLaunchWizard: React.FC = () => {
             <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs text-[var(--text-secondary)] flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
               <span>
-                Spot indexes your chosen folders in place. Scanning reads metadata and never moves,
-                renames, or deletes your music files.
+                Spot finds your music right where it is and never moves, renames, or deletes your
+                song files.
               </span>
             </div>
             <div className="pt-2 flex justify-between items-center">
@@ -159,8 +159,8 @@ export const FirstLaunchWizard: React.FC = () => {
             </div>
             <h2 className="font-display text-2xl font-bold">Select your music folders</h2>
             <p className="text-sm text-[var(--text-secondary)]">
-              Choose one or more folders on your device. Spot reads tags, artwork, and audio
-              properties without copying or moving files.
+              Choose one or more folders on your PC. Spot reads song info and cover art without
+              copying or moving files.
             </p>
 
             <button
@@ -212,8 +212,7 @@ export const FirstLaunchWizard: React.FC = () => {
               <div className="rounded-[var(--radius-md)] bg-[var(--accent-soft)] p-3 text-xs flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[var(--accent)] shrink-0" />
                 <span>
-                  Indexed {lastScanSummary.added} new tracks ({lastScanSummary.totalDiscovered}{' '}
-                  discovered).
+                  Added {lastScanSummary.added} new songs ({lastScanSummary.totalDiscovered} found).
                 </span>
               </div>
             )}

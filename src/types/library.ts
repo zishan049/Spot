@@ -99,6 +99,7 @@ export interface ScanProgressPayload {
   total: number;
   currentFile: string;
   status: string;
+  inBackground?: boolean;
 }
 
 export interface ScanResultSummary {

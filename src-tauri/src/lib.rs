@@ -14,6 +14,7 @@ use app_state::AppState;
 use commands::app::*;
 use commands::backup::*;
 use commands::library::*;
+use commands::lyrics::*;
 use commands::playcards::*;
 use commands::playback::*;
 use commands::smart_sort::*;
@@ -21,6 +22,7 @@ use commands::song_space::*;
 use events::EVENT_SMART_SORT_RECOVERY;
 use filesystem::watcher::spawn_source_watcher;
 use persistence::database::Database;
+use persistence::lyrics_db::LyricsDatabase;
 use services::smart_sort_service::find_interrupted_operation;
 use std::path::{Path, PathBuf};
 use tauri::{Emitter, Manager};
@@ -30,22 +32,31 @@ pub struct SpotStoragePaths {
     pub data_dir: PathBuf,
     pub db_dir: PathBuf,
     pub db_path: PathBuf,
+    pub lyrics_db_path: PathBuf,
     pub cache_dir: PathBuf,
     pub artwork_dir: PathBuf,
+    pub waveforms_dir: PathBuf,
+    pub models_dir: PathBuf,
 }
 
 pub fn build_storage_paths(root: &Path) -> SpotStoragePaths {
     let data_dir = root.join("data");
     let db_dir = root.join("db");
     let db_path = db_dir.join("spot.db");
+    let lyrics_db_path = db_dir.join("lyrics.db");
     let cache_dir = root.join("cache");
     let artwork_dir = cache_dir.join("artwork");
+    let waveforms_dir = cache_dir.join("waveforms");
+    let models_dir = root.join("models");
     SpotStoragePaths {
         data_dir,
         db_dir,
         db_path,
+        lyrics_db_path,
         cache_dir,
         artwork_dir,
+        waveforms_dir,
+        models_dir,
     }
 }
 
@@ -53,6 +64,8 @@ fn ensure_writable_storage(paths: &SpotStoragePaths) -> bool {
     if std::fs::create_dir_all(&paths.data_dir).is_err()
         || std::fs::create_dir_all(&paths.db_dir).is_err()
         || std::fs::create_dir_all(&paths.artwork_dir).is_err()
+        || std::fs::create_dir_all(&paths.waveforms_dir).is_err()
+        || std::fs::create_dir_all(&paths.models_dir).is_err()
     {
         return false;
     }
@@ -152,16 +165,25 @@ pub fn run() {
                 Box::<dyn std::error::Error>::from(e.to_string())
             })?;
 
+            let lyrics_db = LyricsDatabase::open(&storage.lyrics_db_path).map_err(|e| {
+                log::error!("Failed to initialize lyrics SQLite database: {}", e);
+                Box::<dyn std::error::Error>::from(e.to_string())
+            })?;
+            lyrics_db.migrate_from_main_db(&db);
+
             let scope = app.asset_protocol_scope();
             let _ = scope.allow_directory(&storage.artwork_dir, true);
             let _ = scope.allow_directory(&storage.cache_dir, true);
 
             let state = AppState::new(
                 db,
+                lyrics_db,
                 storage.data_dir.clone(),
                 storage.db_dir.clone(),
                 storage.cache_dir.clone(),
                 storage.artwork_dir.clone(),
+                storage.waveforms_dir.clone(),
+                storage.models_dir.clone(),
             );
             state.playback.attach_app(app.handle().clone());
 
@@ -210,6 +232,21 @@ pub fn run() {
             clear_artwork_cache_cmd,
             toggle_favorite,
             update_track_db_metadata,
+            get_track_lyrics,
+            get_track_waveform,
+            clear_waveform_cache_cmd,
+            rescan_track_lyrics,
+            set_lyrics_offset,
+            export_lyrics_lrc,
+            get_transcriber_status,
+            ensure_auto_transcriber_ready,
+            download_transcriber_model,
+            delete_transcriber_model,
+            transcribe_track_lyrics,
+            cancel_track_transcription,
+            start_batch_transcribe_library,
+            cancel_batch_transcribe,
+            get_batch_transcribe_status,
             list_playcards,
             create_playcard,
             update_playcard,
@@ -266,11 +303,16 @@ mod tests {
         assert_eq!(paths.data_dir, root.join("data"));
         assert_eq!(paths.db_dir, root.join("db"));
         assert_eq!(paths.db_path, root.join("db").join("spot.db"));
+        assert_eq!(paths.lyrics_db_path, root.join("db").join("lyrics.db"));
         assert_eq!(paths.cache_dir, root.join("cache"));
         assert_eq!(paths.artwork_dir, root.join("cache").join("artwork"));
+        assert_eq!(paths.waveforms_dir, root.join("cache").join("waveforms"));
+        assert_eq!(paths.models_dir, root.join("models"));
         assert!(paths.data_dir.is_dir());
         assert!(paths.db_dir.is_dir());
         assert!(paths.artwork_dir.is_dir());
+        assert!(paths.waveforms_dir.is_dir());
+        assert!(paths.models_dir.is_dir());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -141,6 +141,7 @@ export const MiniPlayer: React.FC = () => {
                   trackId={currentTrack.id}
                   hasArtwork={currentTrack.hasArtwork}
                   alt={currentTrack.album}
+                  smoothTransition
                   sizeClass="w-12 h-12"
                 />
               </motion.button>

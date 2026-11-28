@@ -25,7 +25,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     }));
     useUpdaterStore.setState({
       status: 'idle',
-      currentVersion: '0.1.1',
+      currentVersion: '0.1.2',
       newVersion: null,
       releaseDate: null,
       releaseNotes: null,
@@ -40,6 +40,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     useAppStore.setState({
       route: 'home',
       libraryTab: 'tracks',
+      settingsBranch: 'appearance',
       rightPanel: 'closed',
       sidebarWidth: 236,
       sidebarCollapsed: false,
@@ -196,7 +197,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     });
   });
 
-  it('navigates to Smart Sort and Settings views cleanly and switches Sidebar / Floating Navbar layouts without BranchedMenu', () => {
+  it('navigates to Smart Sort and Settings views cleanly and switches Sidebar / Floating Navbar layouts without BranchedMenu', async () => {
     render(<App />);
 
     expect(screen.getByLabelText('Primary navigation').tagName).toBe('ASIDE');
@@ -210,15 +211,23 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     expect(screen.queryByText('Library Branches')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Smart Sort' }));
-    expect(screen.getByText(/Organizes files into/i)).toBeInTheDocument();
+    expect(screen.getByText(/Organizes songs into/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(screen.getByText('Export Metadata Backup')).toBeInTheDocument();
-    expect(screen.getByText('Keyboard Shortcuts')).toBeInTheDocument();
+    expect(await screen.findByText('Appearance & Layout')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Sidebar' }));
     expect(useSettingsStore.getState().settings.navLayout).toBe('sidebar');
     expect(screen.getByLabelText('Primary navigation').tagName).toBe('ASIDE');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Shortcuts' }));
+    expect(await screen.findByText('Keyboard Shortcuts')).toBeInTheDocument();
+    expect(screen.getByText('Playback & Seek')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Backup & Cache' }));
+    expect(await screen.findByRole('button', { name: 'Save Backup' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear Artwork Cache' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear Waveform Cache' })).toBeInTheDocument();
   });
 
   it('keeps TitleBar controls accessible while Full Player is open and clears removed tracks everywhere', async () => {
@@ -520,10 +529,11 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
   it('renders Application & Updates Settings card, keeps auto-check off by default, and displays UpdateNotice banner & progress', async () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Updates' }));
 
-    const updatesSection = screen.getByRole('region', { name: 'Application and Updates' });
-    expect(within(updatesSection).getByText('Signed Tauri Updater')).toBeInTheDocument();
-    expect(within(updatesSection).getByText(/Windows NSIS & Linux Release Feed/i)).toBeInTheDocument();
+    const updatesSection = await screen.findByRole('region', { name: 'App Updates' });
+    expect(within(updatesSection).getByText('Current Version')).toBeInTheDocument();
+    expect(within(updatesSection).getByRole('button', { name: /Check for Updates/i })).toBeInTheDocument();
 
     const autoCheckToggle = within(updatesSection).getByRole('checkbox', {
       name: 'Check for updates on launch',

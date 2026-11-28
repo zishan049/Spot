@@ -9,14 +9,14 @@ export interface SpotNavItem {
 
 export const PRIMARY_NAV: SpotNavItem[] = [
   { id: 'home', label: 'Home', shortcut: 'Alt+1' },
-  { id: 'library', label: 'Library', shortcut: 'Alt+3' },
-  { id: 'playcards', label: 'PlayCards', shortcut: 'Alt+4' },
+  { id: 'library', label: 'Library', shortcut: 'Alt+2' },
+  { id: 'playcards', label: 'PlayCards', shortcut: 'Alt+3' },
 ];
 
 export const WORKSPACE_NAV: SpotNavItem[] = [
-  { id: 'song-space', label: 'Song Space' },
-  { id: 'smart-sort', label: 'Smart Sort' },
-  { id: 'settings', label: 'Settings' },
+  { id: 'song-space', label: 'Song Space', shortcut: 'Alt+4' },
+  { id: 'smart-sort', label: 'Smart Sort', shortcut: 'Alt+5' },
+  { id: 'settings', label: 'Settings', shortcut: 'Alt+6' },
 ];
 
 export interface LibraryBranchItem {

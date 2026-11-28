@@ -9,13 +9,52 @@ export interface AudioFormatBadgeProps {
   className?: string;
 }
 
-const LOSSLESS_ACCENT_LABELS = new Set(['FLAC', 'ALAC', 'WAV', 'AIFF']);
+type SpecTier = 'lossy' | 'lossless' | 'hires';
+
+const LOSSLESS_CODECS = new Set(['FLAC', 'ALAC', 'WAV', 'AIFF', 'WV', 'APE', 'DSD']);
+
+function classifyAudioTier(
+  label: string,
+  bitDepth: number | null,
+  sampleRateHz: number | null
+): SpecTier {
+  if (!LOSSLESS_CODECS.has(label)) {
+    return 'lossy';
+  }
+  const isHiRes =
+    (bitDepth !== null && bitDepth >= 24) ||
+    (sampleRateHz !== null && sampleRateHz >= 88200);
+  return isHiRes ? 'hires' : 'lossless';
+}
+
+function formatSpecLabel(
+  tier: SpecTier,
+  bitDepth: number | null,
+  sampleRateHz: number | null,
+  bitrateKbps: number | null
+): string | null {
+  if (tier === 'hires') {
+    if (bitDepth !== null && sampleRateHz !== null) {
+      return `${bitDepth}/${Math.round(sampleRateHz / 1000)}`;
+    }
+    if (bitDepth !== null) return `${bitDepth}B`;
+    if (sampleRateHz !== null) return `${Math.round(sampleRateHz / 1000)}K`;
+    return null;
+  }
+
+  if (tier === 'lossless') {
+    if (bitDepth !== null) return `${bitDepth}B`;
+    if (sampleRateHz !== null) return `${Math.round(sampleRateHz / 1000)}K`;
+    return null;
+  }
+
+  return bitrateKbps !== null ? `${Math.round(bitrateKbps)}` : null;
+}
 
 /**
- * Shared AudioFormatBadge component.
- * Displays a factual format/codec label without inferring Hi-Res or conflating
- * containers with codecs (e.g., M4A containing ALAC renders ALAC, not AAC;
- * WAV PCM renders WAV rather than PCM).
+ * Shared Split Spec-Plate AudioFormatBadge.
+ * Uses crisp monospace typography, a vertical tier indicator bar, and a recessed
+ * right bay for numeric audio specs while preserving backward-compatible props.
  */
 export const AudioFormatBadge: React.FC<AudioFormatBadgeProps> = ({
   audio,
@@ -26,39 +65,63 @@ export const AudioFormatBadge: React.FC<AudioFormatBadgeProps> = ({
   const label = resolveFormatLabel(audio);
   if (!label) return null;
 
-  const isKnownLossless = audio?.isLossless === true;
-  const isAccentTone = isKnownLossless && LOSSLESS_ACCENT_LABELS.has(label);
+  const bitDepth =
+    typeof audio?.bitDepth === 'number' && audio.bitDepth > 0 ? audio.bitDepth : null;
+  const sampleRateHz =
+    typeof audio?.sampleRateHz === 'number' && audio.sampleRateHz > 0
+      ? audio.sampleRateHz
+      : null;
+  const bitrateKbps =
+    typeof audio?.bitrateBps === 'number' && audio.bitrateBps > 0
+      ? audio.bitrateBps / 1000
+      : null;
 
-  const sizeClass = {
-    xs: 'text-[10px] px-1.5 py-0.5 leading-none',
-    sm: 'text-[11px] px-2 py-0.5 leading-tight',
-    md: 'text-xs px-2.5 py-1 leading-tight',
-  }[size];
-
-  const variantClass =
-    variant === 'overlay'
-      ? 'bg-black/75 text-white border-white/20 backdrop-blur-sm'
-      : isAccentTone
-        ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] border-[var(--border-strong)]'
-        : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-default)]';
+  const tier = classifyAudioTier(label, bitDepth, sampleRateHz);
+  const specLabel = formatSpecLabel(tier, bitDepth, sampleRateHz, bitrateKbps);
+  const resolvedSize = size === 'xs' ? 'xs' : 'sm';
+  const resolvedVariant = variant === 'overlay' ? 'overlay' : 'inline';
+  const showSpecBay = resolvedSize === 'sm' && specLabel !== null;
 
   const containerHint =
     audio?.container && audio.codec && audio.container.toUpperCase() !== audio.codec.toUpperCase()
       ? `Container: ${audio.container} • Codec: ${audio.codec}`
-      : `Format: ${label}`;
+      : `Format: ${label}${specLabel ? ` (${specLabel})` : ''}`;
 
   return (
     <span
       data-testid="audio-format-badge"
+      data-tier={tier}
+      data-variant={resolvedVariant}
       title={containerHint}
       className={clsx(
-        'inline-flex items-center rounded-[var(--radius-sm)] border font-mono-tech font-semibold uppercase tracking-wider select-none shrink-0',
-        sizeClass,
-        variantClass,
+        'spot-spec-badge',
+        resolvedSize === 'xs' ? 'h-[18px] rounded-[5px]' : 'h-[22px] rounded-[6px]',
         className
       )}
     >
-      <span>{label}</span>
+      <span
+        className={clsx(
+          'spot-spec-codec',
+          resolvedSize === 'xs'
+            ? 'text-[9.5px] font-bold tracking-[0.04em]'
+            : 'text-[10.5px] font-bold tracking-[0.05em]'
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={clsx(
+            'spot-spec-bar',
+            resolvedSize === 'xs' ? 'w-[2px] h-[8px]' : 'w-[2.5px] h-[10px]'
+          )}
+        />
+        <span>{label}</span>
+      </span>
+
+      {showSpecBay && (
+        <span className="spot-spec-meta text-[10px] font-semibold tracking-[0.03em]">
+          {specLabel}
+        </span>
+      )}
     </span>
   );
 };

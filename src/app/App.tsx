@@ -10,18 +10,22 @@ import {
 } from '../components/feedback/AppLoadingScreen';
 import { useAppStore } from '../stores/useAppStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
+import { useLyricsStore } from '../stores/useLyricsStore';
 import { usePlayCardsStore } from '../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useUpdaterStore } from '../stores/useUpdaterStore';
 import { hydrateStoresFromSettings } from '../stores/hydratePreferences';
+import { handleSpotKeyDown } from '../utils/shortcuts';
 import {
   EVENTS,
   isTauriRuntime,
   listenTyped,
+  type BatchTranscribeProgressPayload,
   type PlaybackPositionPayload,
   type ScanProgressPayload,
   type ScanResultSummary,
+  type TranscriberProgressPayload,
 } from '../services/ipc';
 import type { PlaybackStatus, SpotError, TrackRow } from '../types';
 import { HomeView } from '../features/home/HomeView';
@@ -36,9 +40,6 @@ import { TrackDetailsView } from '../features/track-details/TrackDetailsView';
 
 export const App: React.FC = () => {
   const route = useAppStore((s) => s.route);
-  const navigate = useAppStore((s) => s.navigate);
-  const openLibraryBranch = useAppStore((s) => s.openLibraryBranch);
-  const toggleSearch = useAppStore((s) => s.toggleSearch);
   const bootstrap = useAppStore((s) => s.bootstrap);
   const setSplashRevealStage = useAppStore((s) => s.setSplashRevealStage);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
@@ -46,7 +47,11 @@ export const App: React.FC = () => {
   const activeTheme = useSettingsStore((s) => s.settings.theme);
   const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
   const autoCheckUpdates = useSettingsStore((s) => s.settings.autoCheckUpdates);
+  const autoTranscribeLyrics = useSettingsStore((s) => s.settings.autoTranscribeLyrics);
+  const currentTrack = usePlaybackStore((s) => s.currentTrack);
+  const isPreparingModel = useLyricsStore((s) => s.isPreparingModel);
   const hasAutoCheckedUpdatesRef = useRef(false);
+  const hasAutoPreparedModelRef = useRef(false);
 
   const [startupReady, setStartupReady] = useState<boolean>(() => !isTauriRuntime());
   const [minSettleElapsed, setMinSettleElapsed] = useState<boolean>(() => !isTauriRuntime());
@@ -123,6 +128,18 @@ export const App: React.FC = () => {
   }, [autoCheckUpdates, minSplashElapsed, settingsLoaded, startupReady]);
 
   useEffect(() => {
+    if (hasAutoPreparedModelRef.current) return;
+    if (!isTauriRuntime() || !settingsLoaded || !startupReady || !minSplashElapsed) return;
+    hasAutoPreparedModelRef.current = true;
+    void useLyricsStore.getState().ensureAutoModel();
+  }, [minSplashElapsed, settingsLoaded, startupReady]);
+
+  useEffect(() => {
+    if (isPreparingModel) return;
+    void useLyricsStore.getState().loadForTrack(currentTrack, autoTranscribeLyrics);
+  }, [currentTrack, autoTranscribeLyrics, isPreparingModel]);
+
+  useEffect(() => {
     const unsubs: Array<() => void> = [];
     let cancelled = false;
 
@@ -153,6 +170,12 @@ export const App: React.FC = () => {
         listenTyped<TrackRow[]>(EVENTS.QUEUE_CHANGED, (tracks) => {
           usePlaybackStore.getState().handleQueueChangedEvent(tracks);
         }),
+        listenTyped<TranscriberProgressPayload>(EVENTS.TRANSCRIBER_PROGRESS, (p) => {
+          useLyricsStore.getState().handleProgressEvent(p);
+        }),
+        listenTyped<BatchTranscribeProgressPayload>(EVENTS.TRANSCRIBER_BATCH_PROGRESS, (p) => {
+          useLyricsStore.getState().handleBatchProgressEvent(p);
+        }),
       ]);
 
       if (cancelled) {
@@ -170,83 +193,63 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.tagName === 'SELECT' ||
-        target?.isContentEditable;
-      const insideInteractiveWidget =
-        typeof (target as { closest?: unknown })?.closest === 'function' &&
-        Boolean(
-          (target as Element).closest(
-            '[role="slider"], [role="menu"], [role="listbox"], [role="dialog"]'
+    const onKeyDown = (e: KeyboardEvent) => {
+      const app = useAppStore.getState();
+      const playback = usePlaybackStore.getState();
+      const settings = useSettingsStore.getState();
+      const library = useLibraryStore.getState();
+      const currentTrack = playback.currentTrack;
+      const totalDurationMs =
+        playback.status.durationMs > 0
+          ? playback.status.durationMs
+          : currentTrack?.audio.durationMs ?? 0;
+      const isAnyBlockingModalOpen = Boolean(
+        typeof document !== 'undefined' &&
+          document.querySelector(
+            '[aria-label="Spot First Launch Setup"], [aria-label="Add to PlayCard"]'
           )
-        );
+      );
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        toggleSearch();
-      } else if (e.altKey && e.key === '1') {
-        e.preventDefault();
-        navigate('home');
-      } else if (e.altKey && e.key === '3') {
-        e.preventDefault();
-        openLibraryBranch('tracks');
-      } else if (e.altKey && e.key === '4') {
-        e.preventDefault();
-        navigate('playcards');
-      } else if (e.altKey && e.key === '5') {
-        e.preventDefault();
-        openLibraryBranch('queue');
-      } else if (e.key === 'MediaPlayPause') {
-        e.preventDefault();
-        void usePlaybackStore.getState().togglePlayPause();
-      } else if (e.key === 'MediaTrackNext') {
-        e.preventDefault();
-        void usePlaybackStore.getState().next();
-      } else if (e.key === 'MediaTrackPrevious') {
-        e.preventDefault();
-        void usePlaybackStore.getState().previous();
-      } else if (!isTyping && e.code === 'Space') {
-        e.preventDefault();
-        void usePlaybackStore.getState().togglePlayPause();
-      } else if (!isTyping && e.key.toLowerCase() === 'm') {
-        e.preventDefault();
-        void usePlaybackStore.getState().toggleMute();
-      } else if (
-        !isTyping &&
-        !insideInteractiveWidget &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        !e.shiftKey &&
-        !useAppStore.getState().isFullPlayerOpen &&
-        e.key === 'ArrowUp'
-      ) {
-        e.preventDefault();
-        useAppStore.getState().showMiniPlayer();
-      } else if (
-        !isTyping &&
-        !insideInteractiveWidget &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        !e.shiftKey &&
-        !useAppStore.getState().isFullPlayerOpen &&
-        e.key === 'ArrowDown'
-      ) {
-        e.preventDefault();
-        useAppStore.getState().hideMiniPlayer();
-      } else if (e.key === 'Escape' && useAppStore.getState().isFullPlayerOpen) {
-        useAppStore.getState().setFullPlayerOpen(false);
-      }
+      handleSpotKeyDown(e, {
+        isSearchOpen: app.isSearchOpen,
+        isFullPlayerOpen: app.isFullPlayerOpen,
+        rightPanel: app.rightPanel,
+        hasCurrentTrack: Boolean(currentTrack),
+        currentTrackId: currentTrack?.id ?? null,
+        positionMs: playback.status.positionMs,
+        durationMs: totalDurationMs,
+        volume: playback.status.volume,
+        repeatMode: playback.status.repeatMode,
+        navLayout: settings.settings.navLayout,
+        onboardingCompleted: settings.settings.onboardingCompleted,
+        isAnyBlockingModalOpen,
+        navigate: app.navigate,
+        openLibraryBranch: app.openLibraryBranch,
+        openSettingsBranch: app.openSettingsBranch,
+        toggleSearch: app.toggleSearch,
+        setFullPlayerOpen: app.setFullPlayerOpen,
+        setFullPlayerTab: app.setFullPlayerTab,
+        setRightPanel: app.setRightPanel,
+        toggleRightPanel: app.toggleRightPanel,
+        toggleSidebarCollapsed: app.toggleSidebarCollapsed,
+        showMiniPlayer: app.showMiniPlayer,
+        hideMiniPlayer: app.hideMiniPlayer,
+        togglePlayPause: () => void playback.togglePlayPause(),
+        next: () => void playback.next(),
+        previous: () => void playback.previous(),
+        seek: (ms) => void playback.seek(ms),
+        setVolume: (vol) => void playback.setVolume(vol),
+        toggleMute: () => void playback.toggleMute(),
+        toggleShuffle: () => void playback.toggleShuffle(),
+        setRepeatMode: (mode) => void playback.setRepeatMode(mode),
+        toggleFavorite: (id) => void library.toggleFavorite(id),
+        toggleTheme: () => void settings.toggleTheme(),
+      });
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [navigate, openLibraryBranch, toggleSearch]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const showBootSplash = isTauriRuntime() && (!startupReady || !minSplashElapsed);
 

@@ -1,0 +1,12 @@
+# Fast Vocal Pre-Scan & Waveform Fallback
+
+## Goal
+Run a fast sampled vocal pre-scan with `Fast Light` (`tiny-q5_1`) before running larger Whisper models, skip instrumental tracks, persist "no lyrics" status in `lyrics.db`, and show an interactive live playback waveform with current play duration under the artwork and in the Lyrics tab.
+
+## Tasks
+- [x] **Rust multi-window audio probe & vocal detector** (`src-tauri/src/library/lyrics/transcriber/preprocess.rs`, `runner.rs`): Add `create_fast_scan_probe_wav` (4 x 12s windows across track + 400ms silence gaps) and `inspect_vocal_presence` to catch multi-language lyrics while filtering solo Whisper hallucinations. → Verify: Rust unit tests in `preprocess::tests` and `runner::tests` added.
+- [x] **Two-stage transcriber orchestration & model retention** (`src-tauri/src/library/lyrics/transcriber/mod.rs`, `models.rs`): Run fast scan first (using `tiny-q5_1` ~31 MB with offline fallback to active model), return `TranscribeAudioOutcome::NoLyrics` when instrumental, and preserve `[selected_model, TinyQ5_1]` in `prune_unused_whisper_models`. → Verify: Model pruning test & outcome branches implemented.
+- [x] **Persist `noLyricsDetected` in `lyrics.db` & Tauri commands** (`domain/lyrics.rs`, `services/lyrics_service.rs`, `commands/lyrics.rs`): Add `no_lyrics_detected` to `LyricsDocument`, save skipped tracks cleanly (no error banner), skip cached instrumental songs in batch mode, and support `force_full_scan` on manual retry. → Verify: Rust unit tests in `lyrics_db::tests` added.
+- [x] **Frontend IPC, store & model readiness** (`src/types/lyrics.ts`, `src/services/ipc.ts`, `src/stores/useLyricsStore.ts`): Sync `noLyricsDetected` + `forceFullScan`, auto-load track waveform on skipped tracks without re-transcribing, and keep `tiny-q5_1` ready in `ensureAutoModel`. → Verify: Vitest store tests in `src/stores/useLyricsStore.test.ts` added.
+- [x] **Interactive playback waveform & FullPlayer integration** (`src/components/ui/AudioWaveformLoader.tsx`, `src/components/player/FullPlayer.tsx`, `src/features/settings/SettingsView.tsx`): Extend `AudioWaveformLoader` with seekable `mode="playback"`, live playhead + current play duration (`elapsed / total`), render under artwork + in Lyrics tab with manual Retry button. → Verify: Vitest UI tests in `AudioWaveformLoader.test.tsx` added.
+- [ ] **Verification**: Run `npm run typecheck`, `npm run test`, and `npm run test:rust` locally (shell command execution exited `-1073741502` in this environment).

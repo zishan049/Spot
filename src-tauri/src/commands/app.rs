@@ -16,6 +16,8 @@ pub struct SystemHealth {
     pub db_dir: String,
     pub cache_dir: String,
     pub artwork_dir: String,
+    pub waveforms_dir: String,
+    pub models_dir: String,
     pub offline_mode: bool,
     pub os: String,
 }
@@ -84,6 +86,8 @@ pub fn get_app_bootstrap(state: State<'_, AppState>) -> Result<AppBootstrap, Spo
         db_dir: state.db_dir.to_string_lossy().to_string(),
         cache_dir: state.cache_dir.to_string_lossy().to_string(),
         artwork_dir: state.artwork_dir.to_string_lossy().to_string(),
+        waveforms_dir: state.waveforms_dir.to_string_lossy().to_string(),
+        models_dir: state.models_dir.to_string_lossy().to_string(),
         offline_mode: true,
         os: std::env::consts::OS.to_string(),
     };

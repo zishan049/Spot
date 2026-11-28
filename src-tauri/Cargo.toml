@@ -1,6 +1,6 @@
 [package]
 name = "spot"
-version = "0.1.1"
+version = "0.1.2"
 description = "Spot — Offline-first local music library and player"
 authors = ["Spot"]
 edition = "2021"
@@ -32,6 +32,11 @@ rtrb = "0.3"
 log = "0.4"
 env_logger = "0.11"
 uuid = { version = "1", features = ["v4"] }
+encoding_rs = "0.8"
+chardetng = "0.1"
+quick-xml = "0.37"
+ureq = { version = "2", features = ["json"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.dev]
 incremental = true

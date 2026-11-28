@@ -7,7 +7,9 @@ import {
   type AppSettings,
   type ArtistSummary,
   type AudioDeviceDescriptor,
+  type BatchTranscribeProgressPayload,
   type LibrarySource,
+  type LyricsDocument,
   type PlayCard,
   type PlayCardArtworkMode,
   type PlaybackHistoryItem,
@@ -22,6 +24,9 @@ import {
   type SpotError,
   type TrackQueryFilter,
   type TrackRow,
+  type TranscriberModelId,
+  type TranscriberProgressPayload,
+  type TranscriberStatus,
 } from '../types';
 
 export function isTauriRuntime(): boolean {
@@ -91,6 +96,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   smartSortTargetRoot: '',
   smartSortSourceFilterId: '',
   autoCheckUpdates: false,
+  autoTranscribeLyrics: true,
+  gpuOnlyTranscription: true,
+  transcribeLanguage: 'auto',
+  transcribeModel: null,
 };
 
 export const appCommands = {
@@ -244,6 +253,46 @@ export const backupCommands = {
   restoreBackup: () => invokeTyped<SpotBackupBundle | null>('restore_spot_backup'),
 };
 
+export const lyricsCommands = {
+  getTrackLyrics: (trackId: string) =>
+    invokeTyped<LyricsDocument>('get_track_lyrics', { trackId }),
+  getTrackWaveform: (trackId: string, bins = 128) =>
+    invokeTyped<number[]>('get_track_waveform', { trackId, bins }),
+  clearWaveformCache: () => invokeTyped<number>('clear_waveform_cache_cmd'),
+  rescanTrackLyrics: (trackId: string) =>
+    invokeTyped<LyricsDocument>('rescan_track_lyrics', { trackId }),
+  setLyricsOffset: (trackId: string, offsetMs: number) =>
+    invokeTyped<LyricsDocument>('set_lyrics_offset', { trackId, offsetMs }),
+  exportLyricsLrc: (trackId: string) =>
+    invokeTyped<string>('export_lyrics_lrc', { trackId }),
+  getTranscriberStatus: () =>
+    invokeTyped<TranscriberStatus>('get_transcriber_status'),
+  ensureAutoTranscriberReady: () =>
+    invokeTyped<TranscriberStatus>('ensure_auto_transcriber_ready'),
+  downloadTranscriberModel: (modelId: TranscriberModelId) =>
+    invokeTyped<TranscriberStatus>('download_transcriber_model', { modelId }),
+  deleteTranscriberModel: (modelId: TranscriberModelId) =>
+    invokeTyped<TranscriberStatus>('delete_transcriber_model', { modelId }),
+  transcribeTrackLyrics: (
+    trackId: string,
+    modelId?: TranscriberModelId,
+    language?: string,
+    forceFullScan?: boolean
+  ) =>
+    invokeTyped<LyricsDocument>('transcribe_track_lyrics', {
+      trackId,
+      modelId: modelId ?? null,
+      language: language ?? null,
+      forceFullScan: forceFullScan ?? false,
+    }),
+  cancelTrackTranscription: () => invokeTyped<void>('cancel_track_transcription'),
+  startBatchTranscribeLibrary: () =>
+    invokeTyped<void>('start_batch_transcribe_library'),
+  cancelBatchTranscribe: () => invokeTyped<void>('cancel_batch_transcribe'),
+  getBatchTranscribeStatus: () =>
+    invokeTyped<BatchTranscribeProgressPayload | null>('get_batch_transcribe_status'),
+};
+
 export const EVENTS = {
   SCAN_PROGRESS: 'scan://progress',
   SCAN_COMPLETED: 'scan://completed',
@@ -256,6 +305,14 @@ export const EVENTS = {
   SMART_SORT_PROGRESS: 'smart-sort://progress',
   SMART_SORT_COMPLETED: 'smart-sort://completed',
   SMART_SORT_RECOVERY: 'smart-sort://recovery-required',
+  TRANSCRIBER_PROGRESS: 'transcriber://progress',
+  TRANSCRIBER_BATCH_PROGRESS: 'transcriber://batch-progress',
 } as const;
 
-export type { ScanProgressPayload, ScanResultSummary, PlaybackPositionPayload };
+export type {
+  ScanProgressPayload,
+  ScanResultSummary,
+  PlaybackPositionPayload,
+  TranscriberProgressPayload,
+  BatchTranscribeProgressPayload,
+};

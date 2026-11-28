@@ -30,6 +30,14 @@ export type RightPanelMode = 'closed' | 'queue' | 'track-details' | 'history';
 export type MiniPlayerOverride = 'auto' | 'shown' | 'hidden';
 export type SplashRevealStage = 'holding' | 'settled';
 export type FullPlayerTab = 'queue' | 'lyrics' | 'credits' | 'details';
+export type SettingsBranchId =
+  | 'appearance'
+  | 'shortcuts'
+  | 'library'
+  | 'transcriber'
+  | 'backup'
+  | 'updates'
+  | 'diagnostics';
 
 const VALID_ROUTES = new Set<AppRoute>([
   'home',
@@ -77,6 +85,7 @@ function persistUiPref(patch: Partial<AppSettings>, delayMs = 80) {
 interface AppState {
   route: AppRoute;
   libraryTab: LibraryTab;
+  settingsBranch: SettingsBranchId;
   rightPanel: RightPanelMode;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
@@ -95,6 +104,8 @@ interface AppState {
   navigate: (route: AppRoute) => void;
   setLibraryTab: (tab: LibraryTab) => void;
   openLibraryBranch: (tab: LibraryTab) => void;
+  setSettingsBranch: (branch: SettingsBranchId) => void;
+  openSettingsBranch: (branch: SettingsBranchId) => void;
   openSearch: () => void;
   closeSearch: () => void;
   toggleSearch: () => void;
@@ -130,6 +141,7 @@ const EMPTY_STATS: LibraryStats = {
 export const useAppStore = create<AppState>((set, get) => ({
   route: 'home',
   libraryTab: 'tracks',
+  settingsBranch: 'appearance',
   rightPanel: 'closed',
   sidebarWidth: 236,
   sidebarCollapsed: false,
@@ -165,6 +177,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       isFullPlayerOpen: false,
     });
     persistUiPref({ activeRoute: 'library', defaultLibraryView: libraryTab });
+  },
+
+  setSettingsBranch: (settingsBranch) => set({ settingsBranch }),
+
+  openSettingsBranch: (settingsBranch) => {
+    set({
+      route: 'settings',
+      settingsBranch,
+      isFullPlayerOpen: false,
+    });
+    persistUiPref({ activeRoute: 'settings' });
   },
 
   openSearch: () => set({ isSearchOpen: true }),
@@ -285,12 +308,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         isInitializing: false,
         health: {
-          appVersion: '0.1.1-preview',
+          appVersion: '0.1.2-preview',
           schemaVersion: 3,
           dataDir: 'Browser preview',
           dbDir: 'Browser preview',
           cacheDir: 'Browser preview',
           artworkDir: 'Browser preview',
+          waveformsDir: 'Browser preview',
+          modelsDir: 'Browser preview',
           offlineMode: true,
           os: 'preview',
         },

@@ -23,8 +23,7 @@ export const TrackDetailsView: React.FC = () => {
         <Disc3 className="w-8 h-8 text-[var(--text-muted)]" />
         <h2 className="font-display text-xl font-bold">Track Details</h2>
         <p className="text-sm text-[var(--text-secondary)]">
-          Select any track in Library or Search to inspect its metadata, container, codec, and
-          technical properties.
+          Pick any song in Library or Search to view its details, lyrics, and audio info.
         </p>
         <button
           type="button"

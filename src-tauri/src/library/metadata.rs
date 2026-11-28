@@ -169,12 +169,13 @@ fn container_from_lofty(ft: FileType) -> &'static str {
 fn read_sidecar_lyrics(audio_path: &Path) -> Option<String> {
     let parent = audio_path.parent()?;
     let stem = audio_path.file_stem()?.to_str()?;
-    for ext in ["lrc", "txt"] {
+    for ext in ["elrc", "lrc", "vtt", "srt", "ass", "ssa", "ttml", "txt"] {
         let candidate = parent.join(format!("{}.{}", stem, ext));
         if candidate.exists() && candidate.is_file() {
             if let Ok(meta) = fs::metadata(&candidate) {
-                if meta.len() <= 262_144 {
-                    if let Ok(text) = fs::read_to_string(&candidate) {
+                if meta.len() <= 524_288 {
+                    if let Ok(bytes) = fs::read(&candidate) {
+                        let text = crate::library::lyrics::encoding::decode_lyrics_bytes(&bytes);
                         let trimmed = text.trim();
                         if !trimmed.is_empty() {
                             return Some(trimmed.to_string());

@@ -186,13 +186,13 @@ export const SmartSortView: React.FC = () => {
         <div className="flex items-center gap-2 text-[var(--accent)]">
           <Layers className="w-4 h-4" />
           <span className="text-xs font-semibold uppercase tracking-wider">
-            Optional File Organization
+            Clean Folder Setup
           </span>
         </div>
         <h2 className="font-display text-2xl font-bold">Smart Sort</h2>
         <p className="text-sm text-[var(--text-secondary)]">
-          Organizes files into <span className="font-mono-tech">Artist / Album / Track</span>{' '}
-          folders only after you preview and confirm every move. Normal scanning never moves files.
+          Organizes songs into <span className="font-mono-tech">Artist / Album / Track</span>{' '}
+          folders only after you preview and approve every move.
         </p>
       </div>
 

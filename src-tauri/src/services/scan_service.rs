@@ -72,10 +72,18 @@ pub fn spawn_library_scan(
                         processed: tick.processed,
                         total: tick.total,
                         current_file: tick.current_file,
-                        status: "scanning".to_string(),
+                        status: if tick.in_background {
+                            "background".to_string()
+                        } else {
+                            "scanning".to_string()
+                        },
+                        in_background: tick.in_background,
                     },
                 );
             });
+
+            let deferred = outcome.deferred.clone();
+            let was_cancelled = outcome.cancelled;
 
             let apply_res = {
                 let mut guard = db.lock();
@@ -83,9 +91,50 @@ pub fn spawn_library_scan(
             };
 
             match apply_res {
-                Ok(summary) => {
-                    let _ = app.emit(EVENT_SCAN_COMPLETED, &summary);
+                Ok(mut summary) => {
                     let _ = app.emit(EVENT_LIBRARY_CHANGED, serde_json::json!({ "reason": "scan" }));
+
+                    let deferred_count = deferred.len();
+                    let all_seen = outcome.seen_normalized_paths.clone();
+                    // Pass 2: Rescan deferred timed-out tracks only after all fast tracks finish (always in background)
+                    if !was_cancelled && deferred_count > 0 {
+                        let app_bg = app.clone();
+                        let job_bg = job_id.clone();
+                        let src_bg = source_id_filter.clone();
+                        let mut deferred_outcome = scanner.scan_deferred_tracks(deferred, move |tick| {
+                            let _ = app_bg.emit(
+                                EVENT_SCAN_PROGRESS,
+                                ScanProgressPayload {
+                                    job_id: job_bg.clone(),
+                                    source_id: src_bg.clone(),
+                                    processed: tick.processed,
+                                    total: tick.total,
+                                    current_file: tick.current_file,
+                                    status: "background".to_string(),
+                                    in_background: true,
+                                },
+                            );
+                        });
+                        deferred_outcome.seen_normalized_paths = all_seen;
+
+                        if !deferred_outcome.extracted.is_empty() {
+                            let bg_job_id = format!("{}-deferred", job_id);
+                            let bg_apply = {
+                                let mut guard = db.lock();
+                                guard.apply_scan_outcome(&bg_job_id, &source_ids, &deferred_outcome)
+                            };
+                            if let Ok(bg_summary) = bg_apply {
+                                summary.added += bg_summary.added;
+                                summary.updated += bg_summary.updated;
+                            }
+                            let _ = app.emit(
+                                EVENT_LIBRARY_CHANGED,
+                                serde_json::json!({ "reason": "scan_deferred" }),
+                            );
+                        }
+                    }
+
+                    let _ = app.emit(EVENT_SCAN_COMPLETED, &summary);
                 }
                 Err(err) => {
                     let _ = app.emit(EVENT_SCAN_FAILED, &err);

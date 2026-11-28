@@ -13,6 +13,7 @@ import { ResizeHandle } from './ResizeHandle';
 import { RightPanel } from './RightPanel';
 import { MiniPlayer } from '../player/MiniPlayer';
 import { ErrorBanner } from '../feedback/ErrorBanner';
+import { BlurredArtworkBackdrop } from '../ui/BlurredArtworkBackdrop';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -55,7 +56,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         ? false
         : hasActivePlayback;
 
-  const showArtworkBackdrop = Boolean(currentTrack && artworkUrl && hasActivePlayback);
+  const showArtworkBackdrop = Boolean(currentTrack && hasActivePlayback);
   const holdDashboard = !reducedMotion && splashRevealStage === 'holding';
 
   return (
@@ -71,32 +72,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         }
         className="relative h-full w-full flex flex-col overflow-hidden"
       >
-      {/* Blurred Active Track Artwork Backdrop (GPU-cached fixed layer so scrolling stays at 60fps) */}
-      <div
-        aria-hidden="true"
-        style={{ contain: 'strict', transform: 'translateZ(0)' }}
-        className="pointer-events-none absolute inset-0 overflow-hidden z-0"
-      >
-        <AnimatePresence>
-          {showArtworkBackdrop && artworkUrl && currentTrack ? (
-            <motion.div
-              key={currentTrack.id}
-              data-testid="active-track-backdrop"
-              initial={reducedMotion ? false : { opacity: 0 }}
-              animate={{ opacity: settings.theme === 'studio' ? 0.16 : 0.24 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: reducedMotion ? 0 : 0.4, ease: [0.22, 1, 0.36, 1] }}
-              style={{ transform: 'translateZ(0)' }}
-              className="absolute inset-0 will-change-opacity"
-            >
-              <img
-                src={artworkUrl}
-                alt=""
-                decoding="async"
-                className="w-full h-full object-cover scale-115 blur-2xl saturate-150"
-              />
-            </motion.div>
-          ) : settings.theme === 'music' ? (
+      {/* Blurred Active Track Artwork Backdrop (GPU-cached fixed layer with smooth track crossfades) */}
+      <BlurredArtworkBackdrop
+        artworkUrl={artworkUrl}
+        hasArtwork={currentTrack?.hasArtwork ?? false}
+        enabled={showArtworkBackdrop}
+        targetOpacity={settings.theme === 'studio' ? 0.16 : 0.24}
+        blurClass="scale-115 blur-2xl saturate-150"
+        reducedMotion={reducedMotion}
+        testId="active-track-backdrop"
+        fallback={
+          settings.theme === 'music' ? (
             <div
               className="w-[580px] h-[580px] -top-48 -left-40 absolute rounded-full blur-[140px] opacity-[0.09]"
               style={{ background: 'radial-gradient(circle, #1ED760 0%, transparent 70%)' }}
@@ -106,9 +92,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               className="w-[620px] h-[420px] -top-36 right-12 absolute rounded-full blur-[140px] opacity-[0.35]"
               style={{ background: 'radial-gradient(circle, #E2E2DC 0%, transparent 70%)' }}
             />
-          )}
-        </AnimatePresence>
-      </div>
+          )
+        }
+      />
 
       {/* SyncD-style frameless TitleBar with vector SpotLogo & Search Trigger Pill */}
       <TitleBar />

@@ -37,7 +37,14 @@ export const Sidebar: React.FC = () => {
         onClick={() => navigate(item.id)}
         onMouseEnter={() => setHoveredId(item.id)}
         onMouseLeave={() => setHoveredId(null)}
-        title={sidebarCollapsed ? item.label : undefined}
+        title={
+          sidebarCollapsed
+            ? item.shortcut
+              ? `${item.label} (${item.shortcut})`
+              : item.label
+            : item.shortcut
+        }
+        aria-label={item.label}
         aria-current={active ? 'page' : undefined}
         className={clsx(
           'relative w-full flex items-center gap-3 px-2.5 py-2 rounded-[var(--radius-md)] text-sm font-medium transition-all duration-150 cursor-pointer group active:scale-[0.985]',

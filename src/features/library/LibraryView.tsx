@@ -10,12 +10,14 @@ import {
   List,
   ListEnd,
   ListPlus,
+  Mic,
   MoreHorizontal,
   Pause,
   Play,
 } from 'lucide-react';
 import { useAppStore, type LibraryTab } from '../../stores/useAppStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
+import { useLyricsStore } from '../../stores/useLyricsStore';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
@@ -125,8 +127,8 @@ const LibraryGridCard: React.FC<GridTrackTileProps> = memo(({
             <Play className="w-4 h-4 ml-0.5" />
           )}
         </button>
-        <div className="absolute bottom-2 right-2">
-          <AudioFormatBadge audio={track.audio} size="xs" variant="overlay" />
+        <div className="absolute bottom-2 right-2 pointer-events-none">
+          <AudioFormatBadge audio={track.audio} size="sm" variant="overlay" />
         </div>
       </div>
       <div className="min-w-0">
@@ -193,6 +195,12 @@ export const LibraryView: React.FC = () => {
   const layout = useSettingsStore((s) => s.settings.libraryLayout);
   const formatFilter = useSettingsStore((s) => s.settings.libraryFormatFilter);
   const scheduleUpdateSettings = useSettingsStore((s) => s.scheduleUpdateSettings);
+
+  const isBatchTranscribing = useLyricsStore((s) => s.isBatchTranscribing);
+  const batchProgress = useLyricsStore((s) => s.batchProgress);
+  const batchError = useLyricsStore((s) => s.batchError);
+  const startBatchTranscribe = useLyricsStore((s) => s.startBatchTranscribe);
+  const cancelBatchTranscribe = useLyricsStore((s) => s.cancelBatchTranscribe);
 
   const setLayout = useCallback(
     (next: LayoutMode) => scheduleUpdateSettings({ libraryLayout: next }, 50),
@@ -628,10 +636,47 @@ export const LibraryView: React.FC = () => {
                   <Grid className="w-3.5 h-3.5" />
                 </button>
               </div>
+
+              <button
+                type="button"
+                disabled={tracks.length === 0 && !isBatchTranscribing}
+                onClick={() =>
+                  void (isBatchTranscribing ? cancelBatchTranscribe() : startBatchTranscribe())
+                }
+                title={
+                  isBatchTranscribing
+                    ? `Click to stop (${batchProgress?.transcribed ?? 0} done, ${batchProgress?.skipped ?? 0} skipped)`
+                    : 'Get lyrics for all library songs in the background'
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors disabled:opacity-40 ${
+                  isBatchTranscribing
+                    ? 'bg-[var(--accent-soft)] border border-[var(--accent)]/50 text-[var(--accent)]'
+                    : 'glass-btn text-[var(--text-primary)]'
+                }`}
+              >
+                <Mic
+                  className={`w-3.5 h-3.5 text-[var(--accent)] ${
+                    isBatchTranscribing ? 'animate-pulse' : ''
+                  }`}
+                />
+                <span>
+                  {isBatchTranscribing
+                    ? batchProgress && batchProgress.total > 0
+                      ? `Getting Lyrics ${batchProgress.processed}/${batchProgress.total}`
+                      : 'Getting Lyrics...'
+                    : 'Get Lyrics'}
+                </span>
+              </button>
             </>
           )}
         </div>
       </div>
+
+      {batchError && (
+        <div className="rounded-[var(--radius-md)] border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-4 py-2 text-xs text-[var(--danger)] shrink-0">
+          {batchError}
+        </div>
+      )}
 
       {selectedIds.size > 0 && isTrackTab && (
         <div className="rounded-[var(--radius-md)] border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">

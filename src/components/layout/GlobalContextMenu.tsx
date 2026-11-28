@@ -48,17 +48,17 @@ export const GlobalContextMenu: React.FC<{ children: React.ReactNode }> = ({ chi
         <ContextMenuItem onSelect={() => openLibraryBranch('tracks')}>
           <Library className="w-3.5 h-3.5 text-[var(--accent)]" />
           <span>Library</span>
-          <ContextMenuShortcut>Alt+3</ContextMenuShortcut>
+          <ContextMenuShortcut>Alt+2</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => navigate('playcards')}>
           <Disc3 className="w-3.5 h-3.5 text-[var(--accent)]" />
           <span>PlayCards</span>
-          <ContextMenuShortcut>Alt+4</ContextMenuShortcut>
+          <ContextMenuShortcut>Alt+3</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => toggleRightPanel('queue')}>
           <ListMusic className="w-3.5 h-3.5 text-[var(--accent)]" />
           <span>Toggle Queue Drawer</span>
-          <ContextMenuShortcut>Alt+5</ContextMenuShortcut>
+          <ContextMenuShortcut>Q</ContextMenuShortcut>
         </ContextMenuItem>
 
         <ContextMenuSeparator />
@@ -66,10 +66,12 @@ export const GlobalContextMenu: React.FC<{ children: React.ReactNode }> = ({ chi
         <ContextMenuItem onSelect={() => navigate('song-space')}>
           <FolderOpen className="w-3.5 h-3.5" />
           <span>Song Space</span>
+          <ContextMenuShortcut>Alt+4</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => navigate('smart-sort')}>
           <Layers className="w-3.5 h-3.5" />
           <span>Smart Sort</span>
+          <ContextMenuShortcut>Alt+5</ContextMenuShortcut>
         </ContextMenuItem>
         {sources.length > 0 && (
           <ContextMenuItem onSelect={() => void rescanAll()}>
@@ -83,6 +85,7 @@ export const GlobalContextMenu: React.FC<{ children: React.ReactNode }> = ({ chi
         <ContextMenuItem onSelect={() => void toggleTheme()}>
           <Palette className="w-3.5 h-3.5 text-[var(--accent)]" />
           <span>Switch to {settings.theme === 'music' ? 'Spot Studio' : 'Spot Music'}</span>
+          <ContextMenuShortcut>T</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => void toggleNavLayout()}>
           <PanelLeft className="w-3.5 h-3.5" />
@@ -91,6 +94,7 @@ export const GlobalContextMenu: React.FC<{ children: React.ReactNode }> = ({ chi
         <ContextMenuItem onSelect={() => navigate('settings')}>
           <Settings className="w-3.5 h-3.5" />
           <span>Settings</span>
+          <ContextMenuShortcut>Alt+6</ContextMenuShortcut>
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
