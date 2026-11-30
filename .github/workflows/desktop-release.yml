@@ -39,11 +39,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Cache Linux apt packages
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ runner.os }}-apt-tauri-${{ hashFiles('.github/workflows/desktop-release.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-apt-tauri-
+
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |
+          mkdir -p ~/.cache/apt-archives/partial
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            -o Dir::Cache::archives="$HOME/.cache/apt-archives" \
             libwebkit2gtk-4.1-dev \
             build-essential \
             curl \
@@ -54,6 +65,7 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             libasound2-dev
+          sudo chown -R "$USER:$USER" ~/.cache/apt-archives
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -69,9 +81,19 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: desktop-release
+          cache-on-failure: true
 
       - name: Install Frontend Dependencies
         run: npm ci
+
+      - name: Cache Vite build
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.vite
+          key: ${{ runner.os }}-vite-${{ hashFiles('package-lock.json', 'vite.config.*', 'src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-vite-
 
       - name: Build & Publish Release
         uses: tauri-apps/tauri-action@v0

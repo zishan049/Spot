@@ -48,6 +48,7 @@ export const App: React.FC = () => {
   const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
   const autoCheckUpdates = useSettingsStore((s) => s.settings.autoCheckUpdates);
   const autoTranscribeLyrics = useSettingsStore((s) => s.settings.autoTranscribeLyrics);
+  const onboardingCompleted = useSettingsStore((s) => s.settings.onboardingCompleted);
   const currentTrack = usePlaybackStore((s) => s.currentTrack);
   const isPreparingModel = useLyricsStore((s) => s.isPreparingModel);
   const hasAutoCheckedUpdatesRef = useRef(false);
@@ -130,9 +131,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (hasAutoPreparedModelRef.current) return;
     if (!isTauriRuntime() || !settingsLoaded || !startupReady || !minSplashElapsed) return;
+    if (!onboardingCompleted || !autoTranscribeLyrics) return;
     hasAutoPreparedModelRef.current = true;
     void useLyricsStore.getState().ensureAutoModel();
-  }, [minSplashElapsed, settingsLoaded, startupReady]);
+  }, [autoTranscribeLyrics, minSplashElapsed, onboardingCompleted, settingsLoaded, startupReady]);
 
   useEffect(() => {
     if (isPreparingModel) return;

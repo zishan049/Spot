@@ -203,19 +203,23 @@ pub async fn ensure_auto_transcriber_ready(
     let busy = state.is_preparing_model.load(Ordering::SeqCst)
         || state.is_transcribing.load(Ordering::SeqCst);
     let current = build_transcriber_status(&models_dir, busy);
-    let (gpu_only, preferred_model) = {
+    let (auto_transcribe, gpu_only, preferred_model) = {
         let db = state.db.lock();
         db.load_app_settings()
             .map(|s| {
                 (
+                    s.auto_transcribe_lyrics,
                     s.gpu_only_transcription,
                     s.transcribe_model
                         .as_deref()
                         .and_then(parse_model_id_str),
                 )
             })
-            .unwrap_or((true, None))
+            .unwrap_or((false, true, None))
     };
+    if !auto_transcribe {
+        return Ok(current);
+    }
     let target_model = preferred_model.unwrap_or(current.recommended_model);
     let fast_scan_ready = target_model == TranscriberModelId::TinyQ5_1
         || is_model_installed(&models_dir, TranscriberModelId::TinyQ5_1);

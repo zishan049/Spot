@@ -31,6 +31,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Cache Vite build
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.vite
+          key: ${{ runner.os }}-vite-${{ hashFiles('package-lock.json', 'vite.config.*', 'src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-vite-
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -59,11 +67,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Cache Linux apt packages
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ runner.os }}-apt-tauri-${{ hashFiles('.github/workflows/desktop-ci.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-apt-tauri-
+
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |
+          mkdir -p ~/.cache/apt-archives/partial
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            -o Dir::Cache::archives="$HOME/.cache/apt-archives" \
             libwebkit2gtk-4.1-dev \
             build-essential \
             curl \
@@ -74,6 +93,7 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             libasound2-dev
+          sudo chown -R "$USER:$USER" ~/.cache/apt-archives
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -82,10 +102,19 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Install Frontend Dependencies & Build Dist
-        run: |
-          npm ci
-          npm run build
+      - name: Install Frontend Dependencies
+        run: npm ci
+
+      - name: Cache Vite build
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.vite
+          key: ${{ runner.os }}-vite-${{ hashFiles('package-lock.json', 'vite.config.*', 'src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-vite-
+
+      - name: Build Dist
+        run: npm run build
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -96,10 +125,39 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: desktop-ci
+          cache-on-failure: true
 
       - name: Check Rust build & tests (Windows)
         if: runner.os == 'Windows'
-        run: npm run test:rust
+        shell: pwsh
+        run: |
+          $manifest = (Resolve-Path 'src-tauri/Cargo.toml').Path
+          $expectedManifest = $manifest.ToLowerInvariant()
+          $json = cargo rustc --lib --profile test --manifest-path $manifest --message-format=json-render-diagnostics -- `
+            -C "link-arg=/MANIFEST:EMBED" `
+            -C "link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = $null
+          foreach ($line in $json) {
+            if ($line -match '^\{') {
+              $msg = $line | ConvertFrom-Json -ErrorAction SilentlyContinue
+              if (
+                $msg.reason -eq 'compiler-artifact' -and
+                $msg.profile.test -eq $true -and
+                $msg.executable -and
+                (-not $msg.manifest_path -or ([IO.Path]::GetFullPath($msg.manifest_path)).ToLowerInvariant() -eq $expectedManifest)
+              ) {
+                $exe = $msg.executable
+              }
+            }
+          }
+          if (-not $exe -or -not (Test-Path $exe)) {
+            Write-Error "Could not locate compiled Rust lib test binary from Cargo output."
+            exit 1
+          }
+          & $exe
+          exit $LASTEXITCODE
 
       - name: Check Rust build & tests (Linux)
         if: runner.os != 'Windows'

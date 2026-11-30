@@ -121,10 +121,17 @@ describe('useLyricsStore fast scan and no-lyrics caching', () => {
     useSettingsStore.setState((s) => ({
       settings: {
         ...s.settings,
+        autoTranscribeLyrics: false,
         transcribeModel: null,
         gpuOnlyTranscription: true,
       },
     }));
+  });
+
+  it('does not auto-download transcription models when autoTranscribeLyrics is off', async () => {
+    await useLyricsStore.getState().ensureAutoModel();
+    expect(mockLyricsCommands.getTranscriberStatus).not.toHaveBeenCalled();
+    expect(mockLyricsCommands.ensureAutoTranscriberReady).not.toHaveBeenCalled();
   });
 
   it('skips auto-transcription and loads waveform when track has persisted noLyricsDetected', async () => {
@@ -169,6 +176,9 @@ describe('useLyricsStore fast scan and no-lyrics caching', () => {
       true
     );
 
+    useSettingsStore.setState((s) => ({
+      settings: { ...s.settings, autoTranscribeLyrics: true },
+    }));
     await useLyricsStore.getState().ensureAutoModel();
     expect(mockLyricsCommands.ensureAutoTranscriberReady).not.toHaveBeenCalled();
 

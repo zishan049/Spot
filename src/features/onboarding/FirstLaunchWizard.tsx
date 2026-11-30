@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { CheckCircle2, FolderOpen, FolderPlus, ShieldCheck, User } from 'lucide-react';
+import { CheckCircle2, FolderOpen, FolderPlus, Mic, ShieldCheck, User } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
+import { JellyToggle } from '../../components/ui/JellyRadio';
 import { SpotLogo } from '../../components/ui/SpotLogo';
 import { LatticeLoader } from '../../components/ui/LatticeLoader';
 
@@ -21,12 +22,14 @@ export const FirstLaunchWizard: React.FC = () => {
 
   const [step, setStep] = useState<'welcome' | 'profile' | 'song-space'>('welcome');
   const [nameInput, setNameInput] = useState(settings.profileName ?? '');
+  const [autoTranscribeOptIn, setAutoTranscribeOptIn] = useState(settings.autoTranscribeLyrics);
 
   if (settings.onboardingCompleted) return null;
 
   const finishOnboarding = async () => {
     await updateSettings({
       profileName: nameInput.trim() || null,
+      autoTranscribeLyrics: autoTranscribeOptIn,
       onboardingCompleted: true,
     });
   };
@@ -216,6 +219,26 @@ export const FirstLaunchWizard: React.FC = () => {
                 </span>
               </div>
             )}
+
+            <label className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 flex items-center justify-between gap-3 cursor-pointer">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Mic className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
+                    Auto Lyrics (local transcription models)
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                    Opt in to automatically download offline Whisper models and generate synced
+                    lyrics. When off, Spot won&apos;t download models automatically.
+                  </div>
+                </div>
+              </div>
+              <JellyToggle
+                ariaLabel="Opt in to local transcription models"
+                checked={autoTranscribeOptIn}
+                onChange={setAutoTranscribeOptIn}
+              />
+            </label>
 
             <div className="pt-2 flex justify-between items-center">
               <button

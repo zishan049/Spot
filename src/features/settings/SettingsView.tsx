@@ -582,16 +582,25 @@ export const SettingsView: React.FC = () => {
 
                 <label className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)] cursor-pointer">
                   <div>
-                    <div className="text-sm font-medium">Get lyrics automatically</div>
+                    <div className="text-sm font-medium">
+                      Auto Lyrics &amp; automatic model downloads
+                    </div>
                     <div className="text-xs text-[var(--text-secondary)]">
-                      Checks songs quickly for singing, saves synced lyrics, and shows the waveform
-                      on instrumental tracks.
+                      Opt in to automatically download offline Whisper models, scan songs for
+                      singing, and generate synced lyrics. When off, Spot won&apos;t download models
+                      automatically.
                     </div>
                   </div>
                   <JellyToggle
                     ariaLabel="Auto-transcribe tracks with no lyrics"
                     checked={settings.autoTranscribeLyrics}
-                    onChange={(checked) => void updateSettings({ autoTranscribeLyrics: checked })}
+                    onChange={(checked) => {
+                      void updateSettings({ autoTranscribeLyrics: checked }).then(() => {
+                        if (checked) {
+                          void ensureAutoModel();
+                        }
+                      });
+                    }}
                   />
                 </label>
 
@@ -622,9 +631,11 @@ export const SettingsView: React.FC = () => {
                       value={settings.transcribeModel ?? ''}
                       onChange={(next) => {
                         if (!next) {
-                          void updateSettings({ transcribeModel: null }).then(() =>
-                            ensureAutoModel()
-                          );
+                          void updateSettings({ transcribeModel: null }).then(() => {
+                            if (useSettingsStore.getState().settings.autoTranscribeLyrics) {
+                              void ensureAutoModel();
+                            }
+                          });
                         } else {
                           const id = next as TranscriberModelId;
                           const alreadyInstalled = transcriberStatus?.models.some(

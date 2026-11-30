@@ -123,10 +123,17 @@ export const useLyricsStore = create<LyricsStoreState>((set, get) => ({
   },
 
   ensureAutoModel: async () => {
-    if (!isTauriRuntime() || get().isPreparingModel || get().isTranscribing) return;
+    const { settings } = useSettingsStore.getState();
+    if (
+      !isTauriRuntime() ||
+      !settings.autoTranscribeLyrics ||
+      get().isPreparingModel ||
+      get().isTranscribing
+    ) {
+      return;
+    }
     const status = await get().refreshTranscriberStatus();
     if (!status || get().isPreparingModel || get().isTranscribing) return;
-    const { settings } = useSettingsStore.getState();
     const targetModelId =
       (settings.transcribeModel as TranscriberModelId | null) ?? status.recommendedModel;
     const targetReady = status.models.some((m) => m.id === targetModelId && m.installed);

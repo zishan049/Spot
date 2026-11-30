@@ -96,7 +96,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   smartSortTargetRoot: '',
   smartSortSourceFilterId: '',
   autoCheckUpdates: false,
-  autoTranscribeLyrics: true,
+  autoTranscribeLyrics: false,
   gpuOnlyTranscription: true,
   transcribeLanguage: 'auto',
   transcribeModel: null,

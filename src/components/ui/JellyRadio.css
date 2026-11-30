@@ -6,11 +6,12 @@
   height: 24px;
   padding: 3px;
   border-radius: 9999px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-default);
+  background: var(--bg-hover);
+  border: 1px solid var(--border-strong);
   transition: background-color 0.2s ease, border-color 0.2s ease;
   justify-content: flex-start;
-  shrink: 0;
+  flex-shrink: 0;
+  cursor: pointer;
 }
 
 .spot-jelly-toggle.is-checked {
@@ -24,7 +25,7 @@
   width: 16px;
   height: 16px;
   border-radius: 9999px;
-  background: var(--text-primary);
+  background: var(--text-secondary);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 

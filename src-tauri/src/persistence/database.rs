@@ -201,7 +201,7 @@ mod tests {
         assert_eq!(legacy.sidebar_width, 236);
         assert_eq!(legacy.library_layout, "list");
         assert!(legacy.artwork_ambience);
-        assert!(legacy.auto_transcribe_lyrics);
+        assert!(!legacy.auto_transcribe_lyrics);
         assert!(legacy.gpu_only_transcription);
         assert_eq!(legacy.transcribe_language, "auto");
         assert_eq!(legacy.transcribe_model, None);

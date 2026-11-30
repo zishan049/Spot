@@ -142,7 +142,7 @@ pub struct AppSettings {
     pub smart_sort_source_filter_id: String,
     #[serde(default)]
     pub auto_check_updates: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub auto_transcribe_lyrics: bool,
     #[serde(default = "default_true")]
     pub gpu_only_transcription: bool,
@@ -181,7 +181,7 @@ impl Default for AppSettings {
             smart_sort_target_root: String::new(),
             smart_sort_source_filter_id: String::new(),
             auto_check_updates: false,
-            auto_transcribe_lyrics: true,
+            auto_transcribe_lyrics: false,
             gpu_only_transcription: true,
             transcribe_language: default_transcribe_language(),
             transcribe_model: None,
