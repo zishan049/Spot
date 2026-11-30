@@ -1,33 +1,266 @@
 {
-  "project": "Spot Desktop",
+  "project": "Spot Mobile",
+  "project_type": "Offline-First Native Mobile Music Player and Personal Library Manager",
+  "documentation_version": "2.0.0",
   "generated": "2026-11-30",
   "format": "Markdown documentation",
+  "archive_root": "Spot-Mobile-Documentation",
+  "supported_platforms": [
+    {
+      "platform": "Android",
+      "language": "Kotlin",
+      "ui_framework": "Jetpack Compose",
+      "playback": "AndroidX Media3 + MediaSession",
+      "persistence": "Room + Preferences DataStore",
+      "file_access": "Storage Access Framework (SAF) / Optional MediaStore pending OD-10",
+      "background_work": "MediaSessionService (playback) + WorkManager (long scans/Smart Sort)"
+    },
+    {
+      "platform": "iOS",
+      "language": "Swift",
+      "ui_framework": "SwiftUI",
+      "playback": "AVFoundation + AVAudioSession + MediaPlayer",
+      "persistence": "SwiftData or Core Data (pending OD-08/OD-09)",
+      "file_access": "Document Picker (.fileImporter) + Security-Scoped URLs/Bookmarks + NSFileCoordinator",
+      "background_work": "UIBackgroundModes (audio) + beginBackgroundTask"
+    }
+  ],
+  "strict_restrictions": [
+    "No cross-platform UI runtimes (Flutter, React Native, Ionic, Capacitor, WebView shells).",
+    "No mandatory account creation, login, cloud music locker, or remote streaming dependencies.",
+    "Not Spot Desktop, Spot Web, or a module of Composer, SyncD, or Mage."
+  ],
   "files": [
-    "AGENTS.md",
-    "APP_FLOW.md",
-    "ARCHITECTURE.md",
-    "AUTHENTICATION_AUTHORIZATION.md",
-    "CONTEXT.md",
-    "DESIGN.md",
-    "DEVELOPMENT_PLAN.md",
-    "GLOSSARY.md",
-    "INDEX.md",
-    "MVP.md",
-    "ONBOARDING.md",
-    "PRD.md",
-    "PROMPT.md",
-    "QA.md",
     "README.md",
-    "RULES.md",
-    "SECURITY.md",
-    "UI_WIREFRAME.md",
-    "USER_QUERIES.md",
-    "WIREFRAME.md",
-    "PROJECT_SUMMARY.md"
+    "INDEX.md",
+    "PACKAGE_MANIFEST.json",
+    "Product/PRD.md",
+    "Product/MVP.md",
+    "Product/CONTEXT.md",
+    "Product/GLOSSARY.md",
+    "Product/ONBOARDING.md",
+    "Product/OPEN_DECISIONS.md",
+    "Product/USER_QUERIES.md",
+    "UX-Design/DESIGN.md",
+    "UX-Design/APP_FLOW.md",
+    "UX-Design/SPOT_APP_FLOW.md",
+    "UX-Design/WIREFRAME.md",
+    "UX-Design/UI_WIREFRAME.md",
+    "Architecture/ARCHITECTURE.md",
+    "Architecture/DATABASE.md",
+    "Architecture/PLAYBACK_ENGINE.md",
+    "Architecture/AUDIO_COMPATIBILITY.md",
+    "Platform/PLATFORM_IMPLEMENTATION.md",
+    "Security/SECURITY.md",
+    "Security/AUTHENTICATION_AUTHORIZATION.md",
+    "Quality/QA.md",
+    "Development/DEVELOPMENT_PLAN.md",
+    "Development/RELEASE_DEPLOYMENT.md",
+    "AI-Agent/AGENTS.md",
+    "AI-Agent/RULES.md",
+    "AI-Agent/PROMPT.md"
+  ],
+  "package_contents": [
+    {
+      "path": "README.md",
+      "category": "Root",
+      "status": "revised",
+      "description": "Main entry point, product philosophy, dual-native stacks, themes, MVP/safety summary, and current implementation status.",
+      "dependencies": ["INDEX.md", "Product/OPEN_DECISIONS.md", "Product/MVP.md"]
+    },
+    {
+      "path": "INDEX.md",
+      "category": "Root",
+      "status": "revised",
+      "description": "Complete 28-document catalog grouped into 9 domains, reading orders, authority hierarchy, and feature-to-document consistency matrix.",
+      "dependencies": ["PACKAGE_MANIFEST.json", "Product/OPEN_DECISIONS.md"]
+    },
+    {
+      "path": "PACKAGE_MANIFEST.json",
+      "category": "Root",
+      "status": "revised",
+      "description": "Machine-readable Spot Mobile documentation manifest replacing erroneous Spot Desktop metadata.",
+      "dependencies": ["INDEX.md"]
+    },
+    {
+      "path": "Product/PRD.md",
+      "category": "Product",
+      "status": "expanded",
+      "description": "Authoritative Product Requirements Document covering FR-01 through FR-46 (with 11 structured fields each) and NFR-01 through NFR-12.",
+      "dependencies": ["Product/OPEN_DECISIONS.md", "Product/GLOSSARY.md", "UX-Design/SPOT_APP_FLOW.md"]
+    },
+    {
+      "path": "Product/MVP.md",
+      "category": "Product",
+      "status": "expanded",
+      "description": "P0/P1/P2 scope classification, feature dependencies, acceptance criteria, and reconciliation with SPOT_APP_FLOW.md.",
+      "dependencies": ["Product/PRD.md", "Product/OPEN_DECISIONS.md", "Quality/QA.md"]
+    },
+    {
+      "path": "Product/CONTEXT.md",
+      "category": "Product",
+      "status": "revised",
+      "description": "Core product identity, non-goals, shared conceptual domain entities, and native Android vs iOS divergence contract.",
+      "dependencies": ["Product/GLOSSARY.md", "Architecture/DATABASE.md", "Product/OPEN_DECISIONS.md"]
+    },
+    {
+      "path": "Product/GLOSSARY.md",
+      "category": "Product",
+      "status": "revised",
+      "description": "Authoritative Spot Mobile terminology definitions correcting Desktop terms and standardizing canonical feature names.",
+      "dependencies": ["Product/OPEN_DECISIONS.md"]
+    },
+    {
+      "path": "Product/ONBOARDING.md",
+      "category": "Product",
+      "status": "expanded",
+      "description": "First-launch, welcome, optional Local Profile (OD-03), source selection, permission denial/retry, read-only scan, and revocation recovery.",
+      "dependencies": ["Security/AUTHENTICATION_AUTHORIZATION.md", "UX-Design/SPOT_APP_FLOW.md", "Product/OPEN_DECISIONS.md"]
+    },
+    {
+      "path": "Product/OPEN_DECISIONS.md",
+      "category": "Product",
+      "status": "new",
+      "description": "Registry of 20 unresolved product, UX, database, codec, and platform decisions (OD-01 through OD-20) awaiting Product Owner approval.",
+      "dependencies": ["Product/PRD.md", "INDEX.md"]
+    },
+    {
+      "path": "Product/USER_QUERIES.md",
+      "category": "Product",
+      "status": "expanded",
+      "description": "Local offline FTS search ranking, matching, history, format filtering, state preservation, and P2 natural-language non-dependency.",
+      "dependencies": ["Architecture/DATABASE.md", "UX-Design/SPOT_APP_FLOW.md"]
+    },
+    {
+      "path": "UX-Design/DESIGN.md",
+      "category": "UX-Design",
+      "status": "expanded",
+      "description": "Design system separating Reference Asset v1.0 Spot Music & Spot Studio tokens from proposed tokens (OD-19, OD-20), components, states, motion, haptics, and WCAG AA accessibility.",
+      "dependencies": ["Product/OPEN_DECISIONS.md", "Architecture/AUDIO_COMPATIBILITY.md", "UX-Design/UI_WIREFRAME.md"]
+    },
+    {
+      "path": "UX-Design/APP_FLOW.md",
+      "category": "UX-Design",
+      "status": "revised",
+      "description": "Concise high-level navigation overview and major user journeys linking directly to SPOT_APP_FLOW.md as single detailed source of truth.",
+      "dependencies": ["UX-Design/SPOT_APP_FLOW.md", "Product/OPEN_DECISIONS.md"]
+    },
+    {
+      "path": "UX-Design/SPOT_APP_FLOW.md",
+      "category": "UX-Design",
+      "status": "expanded",
+      "description": "Authoritative 151-section feature-by-feature behavioral specification preserving all 150 original flows plus iOS native equivalents and Master Behavioral Contract Matrix.",
+      "dependencies": ["UX-Design/APP_FLOW.md", "Architecture/PLAYBACK_ENGINE.md", "Architecture/AUDIO_COMPATIBILITY.md", "Product/OPEN_DECISIONS.md"]
+    },
+    {
+      "path": "UX-Design/WIREFRAME.md",
+      "category": "UX-Design",
+      "status": "expanded",
+      "description": "18 platform-neutral ASCII structural wireframes from Onboarding and Home through Smart Sort Preview, Permissions, and Error Recovery.",
+      "dependencies": ["UX-Design/DESIGN.md", "UX-Design/UI_WIREFRAME.md", "Product/OPEN_DECISIONS.md"]
+    },
+    {
+      "path": "UX-Design/UI_WIREFRAME.md",
+      "category": "UX-Design",
+      "status": "expanded",
+      "description": "Detailed UI interaction rules for collapsing Home Search Pill, transparent nav, Mini/Full Player, gestures with button parity, PlayCard view sync, and responsive tablets.",
+      "dependencies": ["UX-Design/DESIGN.md", "UX-Design/WIREFRAME.md", "UX-Design/SPOT_APP_FLOW.md"]
+    },
+    {
+      "path": "Architecture/ARCHITECTURE.md",
+      "category": "Architecture",
+      "status": "expanded",
+      "description": "Technical architecture overview covering system boundaries, native split, inward dependencies, and 8 Mermaid architecture/flow diagrams.",
+      "dependencies": ["Architecture/DATABASE.md", "Architecture/PLAYBACK_ENGINE.md", "Architecture/AUDIO_COMPATIBILITY.md", "Platform/PLATFORM_IMPLEMENTATION.md"]
+    },
+    {
+      "path": "Architecture/DATABASE.md",
+      "category": "Architecture",
+      "status": "new",
+      "description": "Local database specification with 19 entities, keys, indexes, FTS search, migrations, SortOperationJournal, and Room vs SwiftData/Core Data mapping (OD-09).",
+      "dependencies": ["Architecture/ARCHITECTURE.md", "Product/CONTEXT.md", "Security/SECURITY.md"]
+    },
+    {
+      "path": "Architecture/PLAYBACK_ENGINE.md",
+      "category": "Architecture",
+      "status": "new",
+      "description": "Global playback architecture, 7-state state machine, Queue/Shuffle/Repeat specifications, interruption recovery, and Media3 vs AVFoundation/MediaPlayer bindings.",
+      "dependencies": ["Architecture/ARCHITECTURE.md", "Architecture/DATABASE.md", "Architecture/AUDIO_COMPATIBILITY.md"]
+    },
+    {
+      "path": "Architecture/AUDIO_COMPATIBILITY.md",
+      "category": "Architecture",
+      "status": "new",
+      "description": "Container vs codec detection, honest Android/iOS compatibility matrix (including iOS native .ogg/.opus constraints per OD-11), metadata/lyrics/art extraction, and Format Badges.",
+      "dependencies": ["Architecture/PLAYBACK_ENGINE.md", "Product/OPEN_DECISIONS.md", "Security/SECURITY.md"]
+    },
+    {
+      "path": "Platform/PLATFORM_IMPLEMENTATION.md",
+      "category": "Platform",
+      "status": "new",
+      "description": "Independent native engineering plans for Android (Kotlin/Compose/Media3/Room/SAF/WorkManager) and iOS (Swift/SwiftUI/AVFoundation/Bookmarks/NSFileCoordinator).",
+      "dependencies": ["Architecture/ARCHITECTURE.md", "Architecture/DATABASE.md", "Architecture/PLAYBACK_ENGINE.md", "Security/AUTHENTICATION_AUTHORIZATION.md"]
+    },
+    {
+      "path": "Security/SECURITY.md",
+      "category": "Security",
+      "status": "expanded",
+      "description": "Implementation-level security, privacy, read-only scan boundary, non-atomic Smart Sort journal recovery, untrusted metadata/artwork hardening, log redaction, and Threat Model.",
+      "dependencies": ["Security/AUTHENTICATION_AUTHORIZATION.md", "Architecture/DATABASE.md", "Platform/PLATFORM_IMPLEMENTATION.md"]
+    },
+    {
+      "path": "Security/AUTHENTICATION_AUTHORIZATION.md",
+      "category": "Security",
+      "status": "expanded",
+      "description": "Zero-account guarantee, optional Local Profile isolation (OD-03), and separate Android vs iOS OS storage permission lifecycles.",
+      "dependencies": ["Security/SECURITY.md", "Product/ONBOARDING.md", "Platform/PLATFORM_IMPLEMENTATION.md"]
+    },
+    {
+      "path": "Quality/QA.md",
+      "category": "Quality",
+      "status": "expanded",
+      "description": "Complete QA strategy covering 28 test areas, Android & iOS platform matrices, real-device baseline (OD-08), proposed performance targets, and release gates RG-01 through RG-09.",
+      "dependencies": ["Product/PRD.md", "Product/MVP.md", "Development/RELEASE_DEPLOYMENT.md", "Security/SECURITY.md"]
+    },
+    {
+      "path": "Development/DEVELOPMENT_PLAN.md",
+      "category": "Development",
+      "status": "expanded",
+      "description": "7-phase independent Android/iOS implementation roadmap with deliverables, dependencies, parallelization, Phase 5 Smart Sort gate, and exit criteria.",
+      "dependencies": ["Product/MVP.md", "Platform/PLATFORM_IMPLEMENTATION.md", "Quality/QA.md", "Development/RELEASE_DEPLOYMENT.md"]
+    },
+    {
+      "path": "Development/RELEASE_DEPLOYMENT.md",
+      "category": "Development",
+      "status": "new",
+      "description": "Android & iOS build configurations, placeholder identifiers, secrets policy, Manifest/Info.plist permissions, privacy disclosures, release checklist, and hotfix/rollback guide.",
+      "dependencies": ["Development/DEVELOPMENT_PLAN.md", "Quality/QA.md", "Security/SECURITY.md"]
+    },
+    {
+      "path": "AI-Agent/AGENTS.md",
+      "category": "AI-Agent",
+      "status": "expanded",
+      "description": "AI coding agent operating guide, authority order, architecture/safety mandates, 12-step implementation workflow, prohibitions, and Definition of Done.",
+      "dependencies": ["INDEX.md", "AI-Agent/RULES.md", "AI-Agent/PROMPT.md", "Product/OPEN_DECISIONS.md"]
+    },
+    {
+      "path": "AI-Agent/RULES.md",
+      "category": "AI-Agent",
+      "status": "expanded",
+      "description": "Strict project-wide Product, Architecture, File Safety, UI, and Development rules enforced across both platforms.",
+      "dependencies": ["AI-Agent/AGENTS.md", "Security/SECURITY.md", "Quality/QA.md"]
+    },
+    {
+      "path": "AI-Agent/PROMPT.md",
+      "category": "AI-Agent",
+      "status": "expanded",
+      "description": "Master 15-mandate handoff prompt, explicit prohibitions, DoD checklist, and structured completion report format for implementation agents.",
+      "dependencies": ["AI-Agent/AGENTS.md", "AI-Agent/RULES.md", "INDEX.md"]
+    }
   ],
   "notes": [
-    "Desktop-specific adaptation of the established Spot local-first product direction.",
-    "Framework and OS targets remain TBD pending repository audit.",
-    "Reference codebase paths are recorded but were not directly inspected."
+    "Complete Spot Mobile dual-native documentation package (Android Kotlin/Compose + iOS Swift/SwiftUI).",
+    "All 20 unresolved product and platform decisions are explicitly tracked in Product/OPEN_DECISIONS.md (OD-01 through OD-20).",
+    "Native implementation directories (Mobile/Android and Mobile/iOS) are currently uninitialized; documentation does not claim unbuilt features are implemented."
   ]
 }

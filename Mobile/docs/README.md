@@ -1,93 +1,81 @@
-# Spot Desktop
+# Spot Mobile — Documentation Suite
 
-> **Your music. Your device. Nothing else.**
+> **Your music. Your device. Nothing else.**  
+> *Spot should feel like Spotify if Spotify were designed specifically for people who own their music.*
 
-Spot Desktop is an offline-first desktop music player and local music-library manager. It combines a familiar, artwork-first Spotify-inspired experience with powerful local collection management through **Song Space**, **Smart Sort**, and **PlayCards**.
+**Spot Mobile** is an independent, offline-first, local music player and personal library manager built as **two separate native mobile applications** for **Android** and **iOS**.
 
-Spot is not a streaming client. It has no required account, subscription, social feed, advertising, or cloud dependency. The user's music files remain under the user's control.
+➡️ **Start Navigating:** Open the complete catalog, reading orders, authority hierarchy, and feature consistency matrix in **[INDEX.md](./INDEX.md)**.
 
-## Product identity
+---
 
-| Name | Meaning |
-|---|---|
-| Spot | The independent desktop application |
-| Song Space | The user-selected music workspace/library root |
-| PlayCards | User-created playlists/collections |
-| Smart Sort | Metadata-aware library organization workflow |
-| Spot Music | Dark, immersive visual theme |
-| Spot Studio | Light, editorial visual theme |
+## 1. Product Philosophy
 
-**Core loop:** Import → Organize → Browse → Play.
+> **Hide complexity. Expose control. Protect the user's files. Keep playback effortless.**
 
-## Desktop-specific experience
+1. **Local-First & Ownership:** The user's personal audio collection on device storage is the center of the product — never a streaming catalog.
+2. **100% Offline Core:** Onboarding, scanning, local search, PlayCards, playback, background controls, Smart Sort, and themes work with zero internet access and **no user account**.
+3. **File Safety Above All:** Read-only Library Scanning is strictly separated from explicit, preview-first **Smart Sort** organization. Spot never silently moves, deletes, overwrites, or rewrites tags on user audio files.
+4. **Native Excellence:** Android and iOS each deliver authentic platform idioms rather than a lowest-common-denominator cross-platform UI shell.
 
-The desktop product adapts the established Spot product vision to desktop conventions rather than copying Android navigation literally:
+---
 
-- Persistent sidebar navigation and library destinations.
-- Main content canvas with responsive/resizable desktop layout.
-- Optional resizable queue/details side panel.
-- Persistent bottom playback bar and an expanded Now Playing view.
-- Desktop file/folder pickers, drag-and-drop import, context menus and multi-selection.
-- Keyboard shortcuts and OS-level media-key integration.
-- Window resizing, minimum-size behavior, high-DPI support and appropriate platform chrome.
-- System tray/minimize behavior only if deliberately designed and documented.
+## 2. Platform Architecture & Technology Stacks
 
-## Themes
+Cross-platform UI runtimes (Flutter, React Native, Ionic, Capacitor, WebView shells) are strictly prohibited.
 
-- **Spot Music — Theme 01:** dark, immersive, minimal, artwork-first, green accent.
-- **Spot Studio — Theme 02:** light, editorial, structured, professional and information-dense.
-- Both themes use the same application behavior, data, components and architecture. They are not separate applications.
+| Platform | Language & UI | Playback & System Controls | Local Persistence & File Access | Detailed Plan |
+|---|---|---|---|---|
+| **Android** | **Kotlin** + **Jetpack Compose** (Material 3 foundation customized with Spot tokens) | **Media3 (`ExoPlayer`)** + **`MediaSessionService`** + `AudioFocus` + `ACTION_AUDIO_BECOMING_NOISY` | **Room** (SQLite + FTS4/5) + **DataStore** + **SAF** (`OpenDocumentTree` / `DocumentsContract`) + optional `MediaStore` (`OD-10`) + **WorkManager** | [PLATFORM_IMPLEMENTATION.md](./Platform/PLATFORM_IMPLEMENTATION.md) |
+| **iOS** | **Swift** + **SwiftUI** (HIG primitives customized with Spot tokens) | **`AVFoundation`** (`AVQueuePlayer`/`AVAudioEngine`) + **`AVAudioSession`** + **`MediaPlayer`** (`MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`) + `AVRoutePickerView` | **SwiftData or Core Data** (`OD-09`) + `UserDefaults` + **Document Picker** + **Security-Scoped Bookmarks** + `NSFileCoordinator` | [PLATFORM_IMPLEMENTATION.md](./Platform/PLATFORM_IMPLEMENTATION.md) |
 
-## Non-goals
+---
 
-- Streaming catalog or online music discovery.
-- Required sign-in, cloud account or remote database.
-- Social network, comments, followers or feeds.
-- Ads, subscriptions or artificial feature gating.
-- Automatic destructive file operations.
-- Mandatory dependency on Composer, SyncD, Mage or any other project.
+## 3. Core Capabilities Overview
 
-## Documentation index
+- **Home & Collapsing Search Pill:** Quick access to Recently Played, Recently Added, PlayCards, Artists, and Albums ([SPOT_APP_FLOW.md](./UX-Design/SPOT_APP_FLOW.md) `#14`–`#20`).
+- **Offline FTS Search:** Sub-100ms local search across tracks, artists, albums, PlayCards, genres, folders, and detected audio formats ([USER_QUERIES.md](./Product/USER_QUERIES.md)).
+- **Library & Honest Format Badges:** Browse Songs, Albums, Artists, PlayCards, Genres, Folders, and Formats in List or Grid layouts with stream-detected `AudioFormatBadge` pills (`FLAC`, `ALAC`, `MP3`, `AAC`, `WAV`, `OPUS`, `OGG`, `AIFF`) ([AUDIO_COMPATIBILITY.md](./Architecture/AUDIO_COMPATIBILITY.md)).
+- **Global Mini Player & Full Player:** Single authoritative playback controller and Queue shared across Mini Player, Full Player, Lock Screen, Notifications/Control Center, and Bluetooth/headset remotes ([PLAYBACK_ENGINE.md](./Architecture/PLAYBACK_ENGINE.md)).
+- **PlayCards:** Personal playlists/collections supporting synchronized List and Card presentations without duplicating data (`OD-02`).
+- **Song Space & Smart Sort:** User-authorized music workspace (`OD-01`) paired with preview-first, duplicate-aware, journal-verified Smart Sort organization (`OD-05`, `OD-12`, `OD-13`).
+- **Settings & Dual Themes:** Grouped local settings including live switching between **Spot Music** and **Spot Studio** without interrupting playback.
 
-| File | Purpose |
-|---|---|
-| [INDEX.md](INDEX.md) | Master navigation and document ownership |
-| [PRD.md](PRD.md) | Product requirements and functional specification |
-| [MVP.md](MVP.md) | MVP scope, exclusions, milestones and acceptance gates |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | System boundaries, modules, data and runtime design |
-| [DESIGN.md](DESIGN.md) | Visual system, interaction and component specifications |
-| [ONBOARDING.md](ONBOARDING.md) | First-run and recovery journeys |
-| [APP_FLOW.md](APP_FLOW.md) | End-to-end workflows and state transitions |
-| [USER_QUERIES.md](USER_QUERIES.md) | Search, filtering, sorting and query behavior |
-| [QA.md](QA.md) | Test strategy and release gates |
-| [SECURITY.md](SECURITY.md) | Threat model, local data protection and file safety |
-| [AUTHENTICATION_AUTHORIZATION.md](AUTHENTICATION_AUTHORIZATION.md) | Explicit no-account model and local permissions |
-| [AGENTS.md](AGENTS.md) | Instructions for AI coding agents and contributors |
-| [PROMPT.md](PROMPT.md) | Master implementation prompt |
-| [WIREFRAME.md](WIREFRAME.md) | Information architecture and low-fidelity layouts |
-| [UI_WIREFRAME.md](UI_WIREFRAME.md) | Detailed screen/component layouts and responsive behavior |
-| [CONTEXT.md](CONTEXT.md) | Decision log, known context and unresolved items |
-| [RULES.md](RULES.md) | Non-negotiable product and engineering rules |
-| [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | Phased implementation roadmap |
-| [GLOSSARY.md](GLOSSARY.md) | Canonical product terminology |
+---
 
-## Reference codebases
+## 4. Two Cohesive Visual Themes
 
-These are inspection references, not runtime dependencies:
+Both themes share **100% functional parity** and live-switch without resetting playback, queue, search, or navigation ([DESIGN.md](./UX-Design/DESIGN.md)):
 
-- SyncD Desktop: `F:\Code Projects\Syncd\Desktop`
-- Composer: `F:\Code Projects\Composer`
+- **Theme 01 — Spot Music:** Dark, immersive, artwork-first listening interface (`#0B0B0B` / `#171717`, green accent `#1ED760`, crisp white hierarchy).
+- **Theme 02 — Spot Studio:** Light, editorial, structured library-management theme (`#F5F5F2` / `#FFFFFF`, ink accent `#111111`, hairline `#D9D9D6` borders, high information density).
 
-The implementation agent must inspect these checkouts locally before proposing reuse. Their contents have not been assumed or fabricated in this documentation. Spot must remain an independent product and codebase.
+---
 
-## Status and interpretation
+## 5. Architecture, Safety & Current Development Status
 
-This package is a product and engineering handoff. It describes intended behavior, not a claim that any feature is already implemented. Items marked **TBD** require a deliberate decision before implementation. Where desktop-specific details were not explicitly settled, this package provides a conservative proposal and labels it as such.
+### Architecture Summary
+Spot enforces strict inward dependencies toward **Domain** (`Presentation -> Domain <- Data/Playback`) ([ARCHITECTURE.md](./Architecture/ARCHITECTURE.md)). Local state, FTS indexes, and Smart Sort crash-recovery journals (`SortOperationJournal`) are defined in [DATABASE.md](./Architecture/DATABASE.md), while OS security boundaries and threat mitigations live in [SECURITY.md](./Security/SECURITY.md) and [AUTHENTICATION_AUTHORIZATION.md](./Security/AUTHENTICATION_AUTHORIZATION.md).
 
-## Getting started
+### Current Development Status
+> **Documentation Complete — Native Implementation Not Started:**  
+> This documentation package (`Mobile/docs/`) is complete and implementation-ready, subject to resolving the open product items in [OPEN_DECISIONS.md](./Product/OPEN_DECISIONS.md). Inspection of `Mobile/Android` and `Mobile/iOS` confirms **no native application source code has been implemented yet**. Never claim an unbuilt feature is implemented.
 
-1. Read `AGENTS.md`, `RULES.md`, `PRD.md` and `ARCHITECTURE.md`.
-2. Audit the actual repository and record its current stack, build process and existing behavior.
-3. Confirm unresolved decisions in `CONTEXT.md`.
-4. Implement in vertical slices, starting with reliable local storage and playback foundations.
-5. Use `MVP.md` acceptance gates before expanding scope.
+### MVP Summary & Non-Negotiable Safety Principles
+- **MVP Focus (`P0`):** Rock-solid onboarding, read-only scanning, offline playback, Queue, background/lock-screen controls, Search, Library, Playlists/PlayCards, Format Badges, and Settings ([MVP.md](./Product/MVP.md), [QA.md](./Quality/QA.md)).
+- **Critical Safety Rules ([RULES.md](./AI-Agent/RULES.md)):**
+  1. Scanning is strictly read-only.
+  2. Smart Sort requires preview + explicit confirmation + `SortOperationJournal` verification (never silent overwrite).
+  3. `Remove from Library` never deletes physical files; `Delete Physical File` requires explicit destructive confirmation.
+  4. Metadata edits default to local `MetadataOverride` (`OD-15`).
+  5. Zero mandatory accounts or network dependencies.
+
+---
+
+## 6. Documentation Navigation & Open Decisions
+
+- **Full Package Index & Reading Orders:** [INDEX.md](./INDEX.md)
+- **Product Requirements & MVP Scope:** [Product/PRD.md](./Product/PRD.md) · [Product/MVP.md](./Product/MVP.md) · [Product/GLOSSARY.md](./Product/GLOSSARY.md)
+- **Unresolved Product Decisions (`OD-01`–`OD-20`):** [Product/OPEN_DECISIONS.md](./Product/OPEN_DECISIONS.md) — *Review before Phase 1/Phase 5 coding!*
+- **Detailed Flows & Design System:** [UX-Design/SPOT_APP_FLOW.md](./UX-Design/SPOT_APP_FLOW.md) · [UX-Design/DESIGN.md](./UX-Design/DESIGN.md)
+- **Engineering & AI Agent Handoff:** [Architecture/ARCHITECTURE.md](./Architecture/ARCHITECTURE.md) · [Platform/PLATFORM_IMPLEMENTATION.md](./Platform/PLATFORM_IMPLEMENTATION.md) · [AI-Agent/AGENTS.md](./AI-Agent/AGENTS.md) · [AI-Agent/PROMPT.md](./AI-Agent/PROMPT.md)

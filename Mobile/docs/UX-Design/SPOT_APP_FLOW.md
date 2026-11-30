@@ -1,11 +1,14 @@
-# SPOT --- FULL APP FLOW
+# SPOT MOBILE --- AUTHORITATIVE FULL APP FLOW
 
-**Product:** Spot\
-**Platform:** Android\
-**Product Type:** Local-first music library and player\
-**Primary Theme:** Spot Music\
-**Secondary Theme:** Spot Studio\
+**Product:** Spot Mobile\
+**Platforms:** Native Android (Kotlin + Jetpack Compose) & Native iOS (Swift + SwiftUI)\
+**Product Type:** Offline-first local music player and personal library manager\
+**Primary Theme:** Spot Music (Dark, artwork-first, green accent)\
+**Secondary Theme:** Spot Studio (Light, editorial, structured)\
 **Tagline:** Your music. Your device. Nothing else.
+
+> **Authority & Document Hierarchy:**  
+> This document is the **single authoritative source of truth** for detailed feature-by-feature interaction behaviour. For high-level navigation overview, see [APP_FLOW.md](./APP_FLOW.md). For requirements, technical specs, and unresolved scope decisions, see [PRD.md](../Product/PRD.md), [OPEN_DECISIONS.md](../Product/OPEN_DECISIONS.md), [DESIGN.md](./DESIGN.md), [DATABASE.md](../Architecture/DATABASE.md), [PLAYBACK_ENGINE.md](../Architecture/PLAYBACK_ENGINE.md), [AUDIO_COMPATIBILITY.md](../Architecture/AUDIO_COMPATIBILITY.md), and [PLATFORM_IMPLEMENTATION.md](../Platform/PLATFORM_IMPLEMENTATION.md).
 
 ------------------------------------------------------------------------
 
@@ -27,7 +30,7 @@ The goal is to answer:
 -   How does Smart Sort work safely?
 -   How do PlayCards work?
 -   How does Spot behave when it is offline?
--   What happens when Android interrupts or controls playback?
+-   What happens when Android or iOS interrupts or controls playback?
 -   How do settings affect the rest of the application?
 
 The UI should remain simple because the underlying flow handles the
@@ -108,7 +111,7 @@ Internet is not required for:
 -   Smart Sort of local files
 -   Reading embedded/local metadata
 -   Reading local artwork
--   Using Android system playback controls
+-   Using Android (`MediaSession` / notification / lock screen) and iOS (`MPNowPlayingInfoCenter` / `MPRemoteCommandCenter` / Control Center) system playback controls
 
 ------------------------------------------------------------------------
 
@@ -355,9 +358,9 @@ No internet requirement is introduced.
 
 ------------------------------------------------------------------------
 
-# 08. First Launch --- Profile
+# 08. First Launch --- Profile *(Optional / Pending [OD-03](../Product/OPEN_DECISIONS.md#od-03-local-profile-in-onboarding-and-home-header))*
 
-The profile is local personalization.
+The profile is strictly on-device personalization (never a cloud account) and must always offer an immediate **Skip** option if retained (`OD-03`).
 
 ``` text
 Choose your profile
@@ -376,7 +379,7 @@ Continue
 
 ### Add photo
 
-Opens Android image picker.
+Opens privacy-preserving system photo picker (Android `PickVisualMedia` Photo Picker; iOS SwiftUI `PhotosPicker`) requiring zero broad photo-library permissions.
 
 If skipped:
 
@@ -398,9 +401,9 @@ Song Space
 
 ------------------------------------------------------------------------
 
-# 09. First Launch --- Song Space
+# 09. First Launch --- Song Space *(See [OD-01](../Product/OPEN_DECISIONS.md#od-01-song-space-definition-and-scope) & [OD-10](../Product/OPEN_DECISIONS.md#od-10-android-music-source-discovery-model))*
 
-Song Space is the user's canonical music workspace.
+In the onboarding and storage context, Song Space represents the user's canonical local music workspace/source.
 
 ``` text
 Select your Song Space
@@ -417,12 +420,10 @@ Change location
 Continue
 ```
 
-## Important rule
+## Important Platform Rules
 
-Do not assume every Android device has the same physical path.
-
-Spot should use the Android storage APIs and persist the selected
-location.
+- **Android:** Do not hardcode `/storage/emulated/0/...` paths. Use Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) with `takePersistableUriPermission` (plus optional `READ_MEDIA_AUDIO` discovery per `OD-10`).
+- **iOS:** Use `.fileImporter` / `UIDocumentPickerViewController` (`UTType.folder`) and persist a Security-Scoped Bookmark (`.minimalBookmark`), optionally alongside Spot's app-sandbox `Documents` container.
 
 ------------------------------------------------------------------------
 
@@ -507,9 +508,9 @@ Scanning for music
         tracks found
 
 ✓ Reading metadata
-✓ Detecting artwork
-✓ Building library
-✓ Organizing structure
+✓ Detecting audio formats & artwork
+✓ Building library index
+✓ Preparing your library
 
 Continue
 ```
@@ -554,8 +555,7 @@ ANALYZE
 INDEX
 ```
 
-It does **not** automatically reorganize existing files unless the user
-explicitly chooses an organization flow.
+It does **not** automatically move, rename, delete, or reorganize existing files. On iOS, folder scanning runs inside balanced `startAccessingSecurityScopedResource()` / `stopAccessingSecurityScopedResource()` scopes coordinated via `NSFileCoordinator` where applicable.
 
 This distinction is important.
 
@@ -780,9 +780,9 @@ It should not introduce cloud or social functionality.
 
 ------------------------------------------------------------------------
 
-# 20. Home --- Search Pill
+# 20. Home --- Search Pill *(See [OD-07](../Product/OPEN_DECISIONS.md#od-07-home-search-pill-vs-search-tab-and-header-actions))*
 
-The search pill is a fast entry point.
+The search pill is a fast entry point (and respects `48dp` Android / `44pt` iOS touch-target minimums even when visually collapsed).
 
 ``` text
 Tap Search Pill
@@ -859,7 +859,7 @@ Query:
 All | Songs | Albums | Artists | PlayCards | Genres | Folders
 ```
 
-Results should update quickly as the user types.
+Results update quickly as the user types against the local SQLite/FTS index (Room FTS4/5 on Android; normalized token / FTS5 index on iOS per [DATABASE.md](../Architecture/DATABASE.md)). Track rows display compact `Format Badges` (`AudioFormatBadge` — e.g., `FLAC`, `ALAC`, `MP3`, `AAC`) reflecting actual detected audio streams ([AUDIO_COMPATIBILITY.md](../Architecture/AUDIO_COMPATIBILITY.md), `OD-19`).
 
 ------------------------------------------------------------------------
 
@@ -923,15 +923,16 @@ Library is the complete local collection manager.
 ``` text
 Library
  │
+ ├── Songs (All Tracks)
  ├── PlayCards
  ├── Albums
  ├── Artists
- ├── Local
+ ├── Formats
  ├── Genres
- └── Folders
+ └── Folders / Sources
 ```
 
-The user can switch between list and grid layouts.
+The user can switch between list and grid layouts (`FR-09`). Track rows display compact `Format Badges` (`AudioFormatBadge`) derived from actual detected container/codec metadata rather than naive extension assumptions (`AUDIO_COMPATIBILITY.md`, `OD-19`).
 
 ------------------------------------------------------------------------
 
@@ -1069,7 +1070,7 @@ Add Music
  ↓
 Select files
  ↓
-Android file picker
+OS file picker (Android SAF `ACTION_OPEN_DOCUMENT` / iOS `.fileImporter` with `UTType.audio`)
  ↓
 User selects one or more audio files
  ↓
@@ -1137,9 +1138,7 @@ The user should know how many files were found before execution.
 
 # 35. Import Behavior
 
-Spot's default organization behavior is:
-
-> **MOVE, not COPY.**
+Spot's proposed import organization behavior is **MOVE, not COPY** — however, default Move vs Copy vs Read-Only Reference semantics are tracked as **[OD-12](../Product/OPEN_DECISIONS.md#od-12-smart-sort-operation-semantics-templates-and-collision-policy)** *(Pending Product Owner Approval)*. On Android, cross-provider SAF moves fall back to Copy -> Verify -> Delete Source; on iOS, files imported from external Files/iCloud providers must use `NSFileCoordinator` and confirm explicit Copy vs Move intent cleanly.
 
 However, the UI must make this clear.
 
@@ -1173,7 +1172,7 @@ The original must never be deleted before destination verification.
 
 # 36. Smart Sort --- Core Flow
 
-Smart Sort is one of Spot's major differentiators.
+Smart Sort is one of Spot's major differentiators *(Release Phase P0 vs P1 tracked in [OD-05](../Product/OPEN_DECISIONS.md#od-05-playcards-song-space-and-smart-sort-mvp-priority); Templates & Collision policies in [OD-12](../Product/OPEN_DECISIONS.md#od-12-smart-sort-operation-semantics-templates-and-collision-policy))*.
 
 ``` text
 Select music
@@ -1272,6 +1271,7 @@ Preview should show:
 -   Warnings
 -   Confidence
 -   Number of files affected
+-   Detected `Format Badge` and sanitized destination path (`SECURITY.md` path-traversal guard)
 
 ------------------------------------------------------------------------
 
@@ -1429,8 +1429,7 @@ Index destination
 
 # 46. Smart Sort --- Interrupted Operation
 
-If Android kills the process, storage becomes unavailable, or the user
-leaves during a recoverable operation:
+If Android or iOS terminates the process, external storage becomes unavailable, or background execution time expires during an operation (`SortOperationJournal` in [DATABASE.md](../Architecture/DATABASE.md)):
 
 ``` text
 Move interrupted
@@ -1465,9 +1464,9 @@ The library should immediately reflect the new locations.
 
 ------------------------------------------------------------------------
 
-# 48. Song Space Flow
+# 48. Song Space Flow *(See [OD-01](../Product/OPEN_DECISIONS.md#od-01-song-space-definition-and-scope))*
 
-Song Space is the canonical physical storage area.
+In the storage workspace model, Song Space is the canonical user-authorized music workspace (managed via SAF tree URI on Android or Security-Scoped Bookmark / app `Documents` folder on iOS — never hardcoded `/storage/emulated/0/...` paths).
 
 Settings:
 
@@ -1659,9 +1658,9 @@ Physical files are not automatically deleted.
 
 ------------------------------------------------------------------------
 
-# 56. PlayCard Flow
+# 56. PlayCard Flow *(See [OD-02](../Product/OPEN_DECISIONS.md#od-02-playcard-vs-playlist-terminology-and-data-model) & [OD-05](../Product/OPEN_DECISIONS.md#od-05-playcards-song-space-and-smart-sort-mvp-priority))*
 
-PlayCards are Spot's playlist/collection system.
+PlayCards are Spot's playlist/collection system. Users can switch between **List View** and **Card View** over the exact same PlayCard collection without duplicating playlists, altering track order, or interrupting playback (`FR-17`).
 
 ``` text
 Create PlayCard
@@ -1834,31 +1833,23 @@ This distinction should always be explicit.
 Playback is the central global experience.
 
 ``` text
-User selects track
-      ↓
-Playback Controller
-      ↓
-MediaController
-      ↓
-MediaSession
-      ↓
-Media3 Player
-      ↓
-Foreground Service
-      ↓
-Android System
+Android Path:
+User selects track -> Playback Controller -> MediaController -> MediaSession -> Media3 ExoPlayer -> Foreground Service -> Android System
+
+iOS Path:
+User selects track -> Playback Controller (@MainActor) -> AVFoundation (AVQueuePlayer/AVAudioEngine) -> AVAudioSession (.playback) -> MPNowPlayingInfoCenter + MPRemoteCommandCenter -> iOS System
 ```
 
-The same playback state is shared between:
+The same global playback state ([PLAYBACK_ENGINE.md](../Architecture/PLAYBACK_ENGINE.md)) is shared between:
 
 -   Spot UI
 -   Mini Player
 -   Full Player
--   Notification
+-   System Media Notification (Android) / Control Center Now Playing (iOS)
 -   Lock screen
 -   Bluetooth controls
 -   Headset controls
--   Android system media controls
+-   OS system media controls (Android `MediaSession` / iOS `MediaPlayer`)
 
 ------------------------------------------------------------------------
 
@@ -2016,8 +2007,7 @@ Move down
 Remove
 ```
 
-Queue changes should affect the current MediaSession playback state
-immediately.
+Queue changes must synchronize immediately with Android `MediaSession` and iOS `AVQueuePlayer` / `MPNowPlayingInfoCenter`.
 
 ------------------------------------------------------------------------
 
@@ -2168,13 +2158,15 @@ AirPods
 Bluetooth speaker
 ```
 
-The exact device list is supplied by Android's available audio routes.
+**Platform Differences ([OD-17](../Product/OPEN_DECISIONS.md#od-17-output-device-picker-behaviour)):**
+- **Android:** Queries `AudioManager` / `MediaRouter2` available output devices or launches the Android System Media Output Switcher.
+- **iOS:** Displays the active route (`AVAudioSession.sharedInstance().currentRoute`) and embeds Apple's native **`AVRoutePickerView`** (AirPlay & Bluetooth system route sheet). iOS does **not** permit third-party apps to build custom programmatic Bluetooth route-switching lists outside `AVRoutePickerView`.
 
 ------------------------------------------------------------------------
 
-# 77. Lyrics Flow
+# 77. Lyrics Flow *(Scope & Priority in [OD-14](../Product/OPEN_DECISIONS.md#od-14-lyrics-and-credits-scope-and-data-sources))*
 
-Lyrics are optional.
+Lyrics are strictly offline and optional. Note: on iOS, discovering sibling `.lrc` sidecar files requires folder-level security-scoped access (individual file imports grant access only to the audio file itself).
 
 Sources:
 
@@ -2226,9 +2218,9 @@ Unknown information should simply remain absent.
 
 ------------------------------------------------------------------------
 
-# 79. Track Information Flow
+# 79. Track Information Flow *(See [OD-01](../Product/OPEN_DECISIONS.md#od-01-song-space-definition-and-scope) for Track Workspace Naming)*
 
-Optional detailed metadata:
+Detailed verified technical metadata & `Format Badge` (`AudioFormatBadge`) display:
 
 ``` text
 Player
@@ -2316,7 +2308,7 @@ Mini Player
    ↓
 Transparent Navigation
    ↓
-Android Gesture Area
+System Bottom Safe Area (Android Gesture Bar / iOS Home Indicator)
 ```
 
 The bottom navigation must not become a large opaque bar simply because
@@ -2324,23 +2316,29 @@ music is playing.
 
 ------------------------------------------------------------------------
 
-# 82. Android Background Playback
+# 82. Background Playback (Android & iOS)
 
-When the user leaves Spot:
+### Android Background Playback
 
 ``` text
-Spot
- ↓
-Home button / another app
- ↓
-Spot UI disappears
- ↓
-Foreground playback service remains
- ↓
-Music continues
+Spot -> Home / Another App -> Spot UI disappears -> MediaSessionService Foreground Service remains -> Audio continues + Notification/Lock Screen active
 ```
 
-Android system controls remain available.
+### iOS Background Playback (`AVAudioSession` + `UIBackgroundModes`)
+
+``` text
+Spot -> Swipe Home / Lock Screen / Switch App
+ ↓
+SwiftUI Scene enters .background
+ ↓
+UIBackgroundModes ("audio") + active AVAudioSession (.playback) keeps AVFoundation audio running
+ ↓
+Active security-scoped URL access token maintained for playing AVPlayerItem
+ ↓
+Music continues + MPNowPlayingInfoCenter & MPRemoteCommandCenter remain active
+```
+
+When Spot reopens from background or suspension, iOS refreshes security-scoped bookmarks if stale without interrupting valid active audio.
 
 ------------------------------------------------------------------------
 
@@ -2349,9 +2347,8 @@ Android system controls remain available.
 When the phone is locked:
 
 ``` text
-Lock Screen
- ↓
-Spot MediaSession
+Android: Lock Screen <-> Spot MediaSession (Media3)
+iOS:     Lock Screen <-> MPNowPlayingInfoCenter + MPRemoteCommandCenter (MediaPlayer)
 ```
 
 Expose where supported:
@@ -2369,9 +2366,9 @@ The lock screen must control the same playback state as Spot.
 
 ------------------------------------------------------------------------
 
-# 84. Notification Flow
+# 84. System Media Controls Flow (Android Notification & iOS Control Center)
 
-While playback requires foreground service behavior:
+On Android while playback requires foreground service behavior (and on iOS inside Control Center / Dynamic Island Now Playing):
 
 ``` text
 Playback active
@@ -2387,8 +2384,7 @@ Play/Pause
 Next
 ```
 
-Artwork and track information should be synchronized with the active
-MediaSession.
+Artwork and track information must stay synchronized with the active Android `MediaSession` and iOS `MPNowPlayingInfoCenter`.
 
 ------------------------------------------------------------------------
 
@@ -2399,7 +2395,7 @@ External control:
 ``` text
 Bluetooth / headset event
  ↓
-Android MediaSession
+Android MediaSession / iOS MPRemoteCommandCenter & AVAudioSession.routeChangeNotification
  ↓
 Spot playback controller
  ↓
@@ -2425,17 +2421,12 @@ The UI should not need to be open.
 
 ------------------------------------------------------------------------
 
-# 86. Audio Focus
+# 86. Audio Focus & iOS Audio Session Interruptions
 
-If another application requests audio focus:
+If a phone call, Siri/Assistant, alarm, or competing media app interrupts playback:
 
-``` text
-Another app requests audio focus
- ↓
-Spot receives Android focus event
- ↓
-Apply configured behavior
-```
+- **Android (`AudioFocusRequest`):** Receives `AUDIOFOCUS_LOSS`, `AUDIOFOCUS_LOSS_TRANSIENT`, or `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK`, plus `ACTION_AUDIO_BECOMING_NOISY` on headphone/Bluetooth unplug.
+- **iOS (`AVAudioSession.interruptionNotification` & `.routeChangeNotification`):** Pauses on `.began`, checks `.shouldResume` on `.ended` (only resuming if Spot was playing prior to interruption), and immediately pauses on `.oldDeviceUnavailable` (wired/Bluetooth unplug).
 
 Possible behavior:
 
@@ -2488,8 +2479,7 @@ on this device.
 [ OK ]
 ```
 
-The track can remain in the library if desired, but playback must fail
-gracefully.
+For example, `.ogg` (Ogg Vorbis) and Ogg-encapsulated `.opus` are not natively decoded by iOS `AVFoundation` ([AUDIO_COMPATIBILITY.md](../Architecture/AUDIO_COMPATIBILITY.md), [OD-11](../Product/OPEN_DECISIONS.md#od-11-supported-audio-codecs-and-external-decoder-policy)). Spot informs the user honestly without crashing; the track may remain visible in the library with an unsupported indicator.
 
 ------------------------------------------------------------------------
 
@@ -2582,7 +2572,7 @@ Song Space
 
 ------------------------------------------------------------------------
 
-# 93. Playback Settings
+# 93. Playback Settings *(Gapless, Crossfade, Normalization & EQ scope in [OD-18](../Product/OPEN_DECISIONS.md#od-18-advanced-audio-playback-features-gapless-crossfade-replaygain-equalizer))*
 
 Contains:
 
@@ -2703,7 +2693,7 @@ Spot Studio is not a separate application.
 
 ------------------------------------------------------------------------
 
-# 98. Navigation Configuration
+# 98. Navigation Configuration *(Tab layout vs Header Settings pending [OD-06](../Product/OPEN_DECISIONS.md#od-06-bottom-navigation-bar-structure))*
 
 The user may configure interface behavior where supported.
 
@@ -2765,7 +2755,7 @@ This preference belongs in Interface settings.
 
 ------------------------------------------------------------------------
 
-# 100. Backup & Restore Flow
+# 100. Backup & Restore Flow *(Scope & Phase in [OD-16](../Product/OPEN_DECISIONS.md#od-16-backup-and-restore-scope-and-release-phase))*
 
 Spot is local-first, but the user should be able to protect their
 organization state.
@@ -2940,9 +2930,7 @@ from your device.
 [ Cancel ] [ Delete ]
 ```
 
-If Android provides a trash/recovery mechanism, the implementation may
-integrate with it, but Spot should never claim recoverability if none
-exists.
+Where the OS provides a trash/recovery mechanism (Android `MediaStore.createTrashRequest` API 30+; iOS `FileManager.trashItem` where supported by provider), Spot may integrate with it, but Spot must never claim recoverability when permanent deletion (`DocumentsContract.deleteDocument` / `FileManager.removeItem`) applies.
 
 ------------------------------------------------------------------------
 
@@ -3304,7 +3292,7 @@ Queue / Lyrics / Credits
   ↓
 Exit Spot
   ↓
-Android continues playback
+Android / iOS continues playback
   ↓
 Return to Spot
   ↓
@@ -3426,11 +3414,9 @@ Library
    ↓
 Playback Queue
    ↓
-Media3
+Media3 + MediaSession (Android) / AVFoundation + AVAudioSession + MediaPlayer (iOS)
    ↓
-MediaSession
-   ↓
-Android
+OS System Media Controls
 ```
 
 ------------------------------------------------------------------------
@@ -3464,9 +3450,9 @@ The UI should expose only what the user needs.
 
 ------------------------------------------------------------------------
 
-# 122. Metadata Editing Flow
+# 122. Metadata Editing Flow *(Local DB Override vs File Tags in [OD-15](../Product/OPEN_DECISIONS.md#od-15-metadata-editing-scope-local-db-vs-physical-file-tags))*
 
-If supported:
+If supported (stored safely in `MetadataOverride` by default so original audio bytes remain untouched unless file-tag writing is explicitly enabled):
 
 ``` text
 Track
@@ -3624,7 +3610,7 @@ The current track, queue, and position remain untouched.
 
 # 129. Storage Permission Loss
 
-If Android permission becomes invalid:
+If Android SAF/storage permission or an iOS security-scoped bookmark becomes invalid or revoked:
 
 ``` text
 Spot opens
@@ -3758,12 +3744,13 @@ UI inactive
 Playback service may remain active
 ```
 
-## Process restart
+## Process Restart / App Relaunch
 
 ``` text
-Restore persistent state
+Restore persistent PlaybackState & Queue from DB
  ↓
-Reconnect UI to MediaSession
+Android: Reconnect MediaController to MediaSessionService
+iOS: Re-resolve security-scoped bookmarks & attach SwiftUI to PlaybackController
 ```
 
 ------------------------------------------------------------------------
@@ -3800,7 +3787,7 @@ Previous / Next
 
 visible in the Full Player.
 
-Primary touch controls should target at least **48dp**.
+Primary touch controls must target at least **48dp x 48dp** (Android) and **44pt x 44pt** (iOS), and support TalkBack / VoiceOver labels, Dynamic Type / 200% font scaling, and WCAG AA contrast (`DESIGN.md`).
 
 ------------------------------------------------------------------------
 
@@ -4015,9 +4002,9 @@ SPOT
              │                         │
              └────────────┬────────────┘
                           ↓
-                    MEDIAsession
+         MediaSession (Android) / MediaPlayer (iOS)
                           ↓
-                    ANDROID AUDIO
+               OS SYSTEM AUDIO OUTPUT
 ```
 
 ------------------------------------------------------------------------
@@ -4065,27 +4052,19 @@ SPOT
 ``` text
 USER ACTION
     ↓
-PLAYBACK CONTROLLER
-    ↓
-MEDIACONTROLLER
-    ↓
-MEDIASession
-    ↓
-MEDIA3 PLAYER
-    ↓
-FOREGROUND SERVICE
-    ↓
-ANDROID SYSTEM
+GLOBAL PLAYBACK CONTROLLER
+    ├── Android: MediaController -> MediaSession -> Media3 ExoPlayer -> Foreground Service -> Android System
+    └── iOS: AVQueuePlayer/AVAudioEngine -> AVAudioSession -> MPNowPlayingInfoCenter/MPRemoteCommandCenter -> iOS System
 ```
 
 Playback state returns upward:
 
 ``` text
-ANDROID / PLAYER
+OS SYSTEM / NATIVE AUDIO ENGINE
       ↓
-MediaSession
+MediaSession (Android) / MediaPlayer + AVAudioSession (iOS)
       ↓
-Playback Controller
+Global Playback Controller
       ↓
  ┌────┼───────────┐
  ↓    ↓           ↓
@@ -4231,7 +4210,7 @@ File safety
 Indexing
 MediaSession
 Queue
-Android integration
+Native Android & iOS system integration
 ```
 
 The user should not need to understand the underlying architecture to
@@ -4262,7 +4241,7 @@ Continue browsing
      ↓
 Lock phone
      ↓
-Android controls playback
+Android / iOS controls playback
      ↓
 Return to Spot
      ↓
@@ -4317,7 +4296,7 @@ The user gets the familiarity of:
 -   Full Player
 -   Queue
 -   Gestures
--   Android media controls
+-   Native Android & iOS system media controls
 
 while gaining:
 
@@ -4341,3 +4320,20 @@ Keep playback effortless.
 ```
 
 **End of SPOT --- Full App Flow**
+
+------------------------------------------------------------------------
+
+# 151. Master Behavioral Contract Matrix (Per-Flow Spec Summary)
+
+Every major Spot Mobile flow satisfies the standardized behavioral contract below across both **Android** and **iOS** ([PRD.md](../Product/PRD.md)):
+
+| Flow Domain | Entry Point | User Action -> UI Response | State & Data Changes | Permissions | Success / Failure / Cancel | Back & Playback Preservation | Platform Specifics |
+|---|---|---|---|---|---|---|---|
+| **Onboarding & Initial Scan** (`#06`–`#12`) | First launch | Tap Get Started -> pick folder -> live scan count -> Home | Sets `onboardingCompleted`, saves `MusicSource`, writes `AudioTrack`/`Album`/`Artist`/`ScanSession` | SAF tree (`OD-10`) / iOS `.fileImporter` bookmark | Success: Home ready. Failure: recovery prompt (`#09.3`). Cancel: stop scan safely / Continue Empty | Back inside onboarding steps back cleanly; no active playback yet | Android: `OpenDocumentTree` + `DocumentsContract`; iOS: `.minimalBookmark` + `NSFileCoordinator` |
+| **Home Discovery** (`#14`–`#20`) | Bottom Nav `Home` | Tap track -> starts playing + Mini Player opens immediately | Updates `PlaybackState`, `QueueEntry`, `PlaybackHistory` | Active source read access for audio playback | Failure on missing track: actionable error alert + queue preserved | Back exits app (Android) or stays root; playback never stops | Android collapsing search pill (`OD-07`); iOS scroll offset + safe area insets |
+| **Local Search** (`#21`–`#25`) | Search tab or Home Search Pill | Type query -> live debounced SQLite/FTS results | Reads `audio_tracks_fts` / normalized tokens; writes `SearchHistory` on open | None beyond existing index | Empty -> Recent Searches; No hits -> friendly empty state | Back from result preserves exact query, filter chip, & scroll; playback unchanged | Android Room FTS4/5; iOS normalized tokens / FTS5 (`OD-09`) |
+| **Library Browsing & Context Actions** (`#26`–`#30`) | Bottom Nav `Library` | Toggle List/Grid; tap to play; long-press/`⋮` for Context Menu | Persists layout pref; `Remove from Library` deletes DB row only; `Delete File` deletes disk + DB | Physical delete requires explicit write permission | Delete confirm required (`#106`); read-only failure preserves file & DB | Back restores category tab & scroll; playback continues | Android `DocumentsContract.deleteDocument` / Trash API 30+; iOS `FileManager.trashItem`/`removeItem` |
+| **PlayCards / Playlists** (`#56`–`#62`) | Library / `+` / Home | Create, add tracks, reorder, toggle List/Card view, delete | Writes `play_cards` & `play_card_entries` + `preferred_view_mode` | None (DB-only) | Deleting PlayCard preserves 100% of audio files; empty name rejected | Switching List/Card preserves identity, order & active playback | Native drag-reorder + accessible button reorder parity |
+| **Global Playback, Full Player & Queue** (`#63`–`#89`) | Any track tap / Mini Player | Tap Mini Player -> smooth expand to Full Player; Seek/Shuffle/Repeat/Queue ops | Updates singleton `PlaybackState` & `QueueEntry` rows | Active file read access (`startAccessingSecurityScopedResource` on iOS) | Missing/corrupt -> `Error` state with `[Locate]`/`[Skip]`; unplug headphones -> immediate `Paused` | Back/Swipe-down closes Queue sheet first, then Full Player -> Mini Player remains; audio never drops | Android `Media3` + `MediaSessionService` + `AudioFocus`; iOS `AVFoundation` + `AVAudioSession` + `AVRoutePickerView` |
+| **Smart Sort & Song Space Migration** (`#31`–`#55`, `#132`) | `+` Sheet / Settings | Select source -> Analyze -> Preview & resolve conflicts -> Confirm -> Execute & Verify | Creates `SortPlan`, `SortOperation`, `SortOperationJournal`; updates `AudioTrack.platformLocator` | Write access to both source & destination (`Song Space`) | Cancel at preview touches 0 files; mid-run kill recovers via `SortOperationJournal` (`Resume`/`Undo`/`Keep`) | Runs asynchronously without blocking active playback; Back during execution prompts safe pause/background | Android `WorkManager` + SAF copy-verify-delete; iOS `NSFileCoordinator` + `beginBackgroundTask` |
+| **Settings, Theme Switch & Backup** (`#91`–`#100`, `#128`) | Settings tab / Header gear (`OD-06`) | Switch `Spot Music` <-> `Spot Studio`, toggle playback prefs, export/restore (`OD-16`) | Updates `AppPreference` (`DataStore`/`UserDefaults`) | Export/restore invokes OS file picker | Invalid restore archive rejected safely before DB write (`SECURITY.md`) | Live theme recomposition preserves exact playback ms, Queue, Search, & Nav stack | Android `WindowCompat` status bar icons; iOS `.preferredColorScheme` |
