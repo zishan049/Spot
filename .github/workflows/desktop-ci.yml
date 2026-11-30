@@ -19,10 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -32,7 +32,7 @@ jobs:
         run: npm ci
 
       - name: Cache Vite build
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: node_modules/.vite
           key: ${{ runner.os }}-vite-${{ hashFiles('package-lock.json', 'vite.config.*', 'src/**') }}
@@ -69,6 +69,12 @@ jobs:
           const summaryFile = process.env.GITHUB_STEP_SUMMARY;
           if (!summaryFile) process.exit(0);
 
+          const stripAnsi = (value) =>
+            value
+              .replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, '')
+              .replace(/\x1B\[[0-9;?]*[ -/]*[@-~]/g, '')
+              .replace(/\x1B[@-Z\\^_`a-z{|}~]/g, '');
+
           const icon = (outcome) => {
             if (outcome === 'success') return '✅ Pass';
             if (outcome === 'failure') return '❌ Fail';
@@ -100,11 +106,11 @@ jobs:
                 const relFile = path.relative(process.cwd(), suite.name || '');
                 for (const assertion of suite.assertionResults || []) {
                   if (assertion.status === 'failed') {
-                    const msg = (assertion.failureMessages || []).join('\n').trim();
+                    const msg = stripAnsi((assertion.failureMessages || []).join('\n')).trim();
                     failedTests.push({
                       file: relFile,
                       title: assertion.fullName || assertion.title,
-                      message: msg.split('\n').slice(0, 12).join('\n'),
+                      message: msg.split('\n').slice(0, 20).join('\n'),
                     });
                   }
                 }
@@ -130,7 +136,7 @@ jobs:
 
             if (outcomes.typecheck === 'failure') {
               const logPath = path.join(tempDir, 'typecheck.log');
-              const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '';
+              const log = fs.existsSync(logPath) ? stripAnsi(fs.readFileSync(logPath, 'utf8')) : '';
               const tsErrors = log
                 .split(/\r?\n/)
                 .filter((l) => /error TS\d+:/.test(l))
@@ -153,7 +159,7 @@ jobs:
                 }
               } else {
                 const logPath = path.join(tempDir, 'vitest.log');
-                const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '';
+                const log = fs.existsSync(logPath) ? stripAnsi(fs.readFileSync(logPath, 'utf8')) : '';
                 lines.push('```text', log.split(/\r?\n/).slice(-40).join('\n').trim() || 'See job logs.', '```');
               }
               lines.push('</details>', '');
@@ -161,7 +167,7 @@ jobs:
 
             if (outcomes.build === 'failure') {
               const logPath = path.join(tempDir, 'build.log');
-              const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '';
+              const log = fs.existsSync(logPath) ? stripAnsi(fs.readFileSync(logPath, 'utf8')) : '';
               lines.push('<details open>', '<summary><strong>Build Errors</strong></summary>', '', '```text', log.split(/\r?\n/).slice(-40).join('\n').trim() || 'See job logs.', '```', '</details>', '');
             }
           }
@@ -186,11 +192,11 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Cache Linux apt packages
         if: runner.os == 'Linux'
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/apt-archives
           key: ${{ runner.os }}-apt-tauri-${{ hashFiles('.github/workflows/desktop-ci.yml') }}
@@ -217,7 +223,7 @@ jobs:
           sudo chown -R "$USER:$USER" ~/.cache/apt-archives
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -227,7 +233,7 @@ jobs:
         run: npm ci
 
       - name: Cache Vite build
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: node_modules/.vite
           key: ${{ runner.os }}-vite-${{ hashFiles('package-lock.json', 'vite.config.*', 'src/**') }}
@@ -319,6 +325,12 @@ jobs:
           const summaryFile = process.env.GITHUB_STEP_SUMMARY;
           if (!summaryFile) process.exit(0);
 
+          const stripAnsi = (value) =>
+            value
+              .replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, '')
+              .replace(/\x1B\[[0-9;?]*[ -/]*[@-~]/g, '')
+              .replace(/\x1B[@-Z\\^_`a-z{|}~]/g, '');
+
           const platform = '${{ matrix.platform }}';
           const isWindows = platform === 'windows';
           const distOutcome = '${{ steps.dist.outcome }}';
@@ -337,8 +349,8 @@ jobs:
           const buildLogPath = path.join(tempDir, 'rust-build.log');
           const distLogPath = path.join(tempDir, 'dist.log');
 
-          const testLog = fs.existsSync(testLogPath) ? fs.readFileSync(testLogPath, 'utf8') : '';
-          const buildLog = fs.existsSync(buildLogPath) ? fs.readFileSync(buildLogPath, 'utf8') : '';
+          const testLog = fs.existsSync(testLogPath) ? stripAnsi(fs.readFileSync(testLogPath, 'utf8')) : '';
+          const buildLog = fs.existsSync(buildLogPath) ? stripAnsi(fs.readFileSync(buildLogPath, 'utf8')) : '';
 
           // Aggregate "test result: ok. X passed; Y failed; Z ignored;" lines
           let passed = 0;
@@ -376,7 +388,7 @@ jobs:
             lines.push('### Failure Summary', '');
 
             if (distOutcome === 'failure') {
-              const distLog = fs.existsSync(distLogPath) ? fs.readFileSync(distLogPath, 'utf8') : '';
+              const distLog = fs.existsSync(distLogPath) ? stripAnsi(fs.readFileSync(distLogPath, 'utf8')) : '';
               lines.push(
                 '<details open>',
                 '<summary><strong>Dist Build Errors</strong></summary>',

@@ -39,4 +39,30 @@ describe('ReleaseNotesBody', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByText(/Click here safely\./)).toBeInTheDocument();
   });
+
+  it('strips unsafe links with nested parentheses, angle brackets, and non-http schemes', () => {
+    const md =
+      'Click [one](javascript:(() => alert(1))()), [two](<javascript:alert(2)>), [three](data:text/html,hi), and [four](//evil.com/path) safely.';
+    render(<ReleaseNotesBody markdown={md} />);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('Click one, two, three, and four safely.')).toBeInTheDocument();
+  });
+
+  it('preserves valid https links containing balanced parentheses', () => {
+    render(
+      <ReleaseNotesBody markdown="See (details in [Spot (audio)](https://en.wikipedia.org/wiki/Spot_(software)))." />
+    );
+    const link = screen.getByRole('link', { name: 'Spot (audio)' });
+    expect(link).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Spot_(software)');
+    expect(link.closest('p')?.textContent).toBe('See (details in Spot (audio)).');
+  });
+
+  it('does not let literal brackets or unclosed parentheses break subsequent links', () => {
+    render(
+      <ReleaseNotesBody markdown="[v1.0] See [Release](https://github.com/zishan049/Spot/releases) and [broken](https://example.com/(unclosed" />
+    );
+    const link = screen.getByRole('link', { name: 'Release' });
+    expect(link).toHaveAttribute('href', 'https://github.com/zishan049/Spot/releases');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
 });

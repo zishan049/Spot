@@ -6,74 +6,159 @@ interface ReleaseNotesBodyProps {
   className?: string;
 }
 
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function getSafeHttpUrl(rawHref: string): string | null {
+  let candidate = rawHref.trim();
+  if (candidate.startsWith('<') && candidate.endsWith('>')) {
+    candidate = candidate.slice(1, -1).trim();
+  }
+  if (!candidate || hasControlChars(candidate) || !/^https?:\/\//i.test(candidate)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
+function parseMarkdownLink(
+  text: string,
+  start: number
+): { label: string; href: string; end: number } | null {
+  if (text[start] !== '[') return null;
+
+  const closeBracket = text.indexOf(']', start + 1);
+  if (closeBracket === -1 || closeBracket === start + 1) return null;
+
+  const nextOpenBracket = text.indexOf('[', start + 1);
+  if (nextOpenBracket !== -1 && nextOpenBracket < closeBracket) {
+    return null;
+  }
+
+  if (text[closeBracket + 1] !== '(') return null;
+
+  const urlStart = closeBracket + 2;
+  let depth = 1;
+  let i = urlStart;
+
+  // Track balanced parentheses so URLs like javascript:alert(1) or Wikipedia links match in full.
+  while (i < text.length && depth > 0) {
+    if (text[i] === '(') {
+      depth += 1;
+    } else if (text[i] === ')') {
+      depth -= 1;
+      if (depth === 0) break;
+    }
+    i += 1;
+  }
+
+  if (depth !== 0) return null;
+
+  const href = text.slice(urlStart, i);
+  if (!href.trim()) return null;
+
+  return {
+    label: text.slice(start + 1, closeBracket),
+    href,
+    end: i + 1,
+  };
+}
+
 function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  const tokenRegex = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
+  let plainBuffer = '';
   let idx = 0;
+  let i = 0;
 
-  while ((match = tokenRegex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+  const flushPlain = () => {
+    if (plainBuffer) {
+      nodes.push(plainBuffer);
+      plainBuffer = '';
     }
+  };
 
-    const token = match[0];
-    const key = `${keyPrefix}-${idx++}`;
-
-    if (token.startsWith('**') && token.endsWith('**')) {
-      nodes.push(
-        <strong key={key} className="font-semibold text-[var(--text-primary)]">
-          {token.slice(2, -2)}
-        </strong>
-      );
-    } else if (token.startsWith('*') && token.endsWith('*')) {
-      nodes.push(
-        <em key={key} className="italic text-[var(--text-primary)]/90">
-          {token.slice(1, -1)}
-        </em>
-      );
-    } else if (token.startsWith('`') && token.endsWith('`')) {
-      nodes.push(
-        <code
-          key={key}
-          className="font-mono-tech text-[10px] bg-[var(--bg-surface)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-primary)]"
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
-    } else if (token.startsWith('[')) {
-      const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
-      if (linkMatch) {
-        const [, label, href] = linkMatch;
-        const isSafeUrl = /^https?:\/\//i.test(href);
-        if (isSafeUrl) {
+  while (i < text.length) {
+    if (text.startsWith('**', i)) {
+      const close = text.indexOf('**', i + 2);
+      if (close > i + 2 && !text.slice(i + 2, close).includes('*')) {
+        flushPlain();
+        nodes.push(
+          <strong key={`${keyPrefix}-${idx++}`} className="font-semibold text-[var(--text-primary)]">
+            {text.slice(i + 2, close)}
+          </strong>
+        );
+        i = close + 2;
+        continue;
+      }
+    } else if (text[i] === '*') {
+      const close = text.indexOf('*', i + 1);
+      if (close > i + 1 && text[close + 1] !== '*') {
+        flushPlain();
+        nodes.push(
+          <em key={`${keyPrefix}-${idx++}`} className="italic text-[var(--text-primary)]/90">
+            {text.slice(i + 1, close)}
+          </em>
+        );
+        i = close + 1;
+        continue;
+      }
+    } else if (text[i] === '`') {
+      const close = text.indexOf('`', i + 1);
+      if (close > i + 1) {
+        flushPlain();
+        nodes.push(
+          <code
+            key={`${keyPrefix}-${idx++}`}
+            className="font-mono-tech text-[10px] bg-[var(--bg-surface)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-primary)]"
+          >
+            {text.slice(i + 1, close)}
+          </code>
+        );
+        i = close + 1;
+        continue;
+      }
+    } else if (text[i] === '[') {
+      const link = parseMarkdownLink(text, i);
+      if (link) {
+        const safeHref = getSafeHttpUrl(link.href);
+        if (safeHref) {
+          flushPlain();
           nodes.push(
             <a
-              key={key}
-              href={href}
+              key={`${keyPrefix}-${idx++}`}
+              href={safeHref}
               target="_blank"
               rel="noopener noreferrer"
               className="text-[var(--accent)] underline underline-offset-2 hover:text-[var(--accent-hover)]"
             >
-              {label}
+              {link.label}
             </a>
           );
         } else {
-          nodes.push(label);
+          plainBuffer += link.label;
         }
-      } else {
-        nodes.push(token);
+        i = link.end;
+        continue;
       }
     }
 
-    lastIndex = tokenRegex.lastIndex;
+    plainBuffer += text[i];
+    i += 1;
   }
 
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
-  }
-
+  flushPlain();
   return nodes;
 }
 
