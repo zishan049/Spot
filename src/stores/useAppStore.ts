@@ -308,7 +308,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         isInitializing: false,
         health: {
-          appVersion: '0.1.2-preview',
+          appVersion: '0.1.3-preview',
           schemaVersion: 3,
           dataDir: 'Browser preview',
           dbDir: 'Browser preview',
