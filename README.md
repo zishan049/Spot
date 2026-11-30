@@ -1,76 +1,179 @@
-<p align="center">
-  <img src="src-tauri/icons/app-icon.svg" alt="Spot App Icon" width="108" height="108" />
-</p>
+<div align="center">
+  <img src="src-tauri/icons/app-icon.svg" alt="Spot App Icon" width="104" height="104" />
 
-<h1 align="center">Spot</h1>
+  <h1>Spot</h1>
 
-<p align="center">
-  <strong>Your music. Your device. Nothing else.</strong>
-</p>
+  <p><strong>Your music. Your device. Nothing else.</strong></p>
 
-<p align="center">
-  An offline-first desktop music library and player built for people who own their audio files.
-</p>
+  <p>
+    An offline-first desktop music library and player built for people who own their audio files.
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/version-0.1.3-1ED760?style=flat-square&labelColor=111111" alt="Version 0.1.3" />
+    <img src="https://img.shields.io/badge/tauri-2.2-24C8DB?style=flat-square&labelColor=111111" alt="Tauri 2" />
+    <img src="https://img.shields.io/badge/rust-symphonia%20%2B%20cpal-F74C00?style=flat-square&labelColor=111111" alt="Rust Audio Core" />
+    <img src="https://img.shields.io/badge/react-19%20%2B%20typescript-61DAFB?style=flat-square&labelColor=111111" alt="React 19 + TypeScript" />
+    <img src="https://img.shields.io/badge/offline--first-100%25%20local-222222?style=flat-square&labelColor=111111" alt="100% Local" />
+  </p>
+
+  <p>
+    <a href="#why-spot">Why Spot</a> ·
+    <a href="#two-themes-one-workspace">Themes</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#supported-formats">Formats</a> ·
+    <a href="#keyboard-shortcuts">Shortcuts</a> ·
+    <a href="#build-from-source">Build</a>
+  </p>
+</div>
 
 ---
 
 ## Why Spot?
 
-Spot keeps your collection completely private and ready offline:
+Spot keeps your music collection fast, private, and completely independent of the cloud:
 
-- **100% Local & Offline** — No accounts, no subscriptions, no cloud uploads, and no internet connection required.
-- **Your Files Stay Untouched** — Adding a folder indexes metadata, audio details, and artwork in place without moving, renaming, or duplicating your files.
-- **Self-Contained Data** — Spot keeps its library database, artwork cache, and app data neatly inside dedicated folders (`db`, `cache`, `data`) within Spot's installation directory.
-
----
-
-## Getting Started
-
-1. **Add Your Music Folders** — Open **Song Space** and choose one or more folders containing your audio files (FLAC, WAV, ALAC, MP3, AAC, Vorbis, and more).
-2. **Browse Your Collection** — Explore **Home** (`Recently Played`, `Recently Added`, `PlayCards`, `Albums`, `Artists`) or switch to **Library** (`All Tracks`, `Favorites`, `Albums`, `Artists`, `Queue`, `Unavailable`).
-3. **Listen Your Way** — Play any track instantly without cluttering your **Up Next** queue, open the **Full Player** for an artwork-first listening view with built-in song search, or manage upcoming tracks smoothly in the right-hand **Queue** panel.
+| Pillar | What It Means |
+| :--- | :--- |
+| **100% Local & Offline** | No accounts, no subscriptions, no telemetry, and no internet connection required for playback or library management. |
+| **Non-Destructive Indexing** | Adding folders in **Song Space** indexes metadata, audio properties, and artwork in place without moving, renaming, or duplicating your files. |
+| **Self-Contained Storage** | Library state, artwork/waveform caches, app data, and optional Whisper models stay neatly organized inside `db/`, `cache/`, `data/`, and `models/` folders. |
 
 ---
 
-## Key Features
+## Two Themes, One Workspace
 
-### Two Themes, One App
-Switch anytime between two coordinated themes without affecting your library or playback:
-- **Spot Music** — Dark OLED canvas with active-track blurred artwork ambience and green accents.
-- **Spot Studio** — Calm warm-stone editorial theme built for long, low-glare browsing and organizing sessions.
+Switch anytime (`T` or **Settings**) between two coordinated visual systems without interrupting playback or altering your library:
 
-### Album Branched Menu & Circular Context Menu
-- Click any album in **Library → Albums** to expand a **Branched Menu** showing every track inside that album in track/disc order.
-- Click a track to play it individually, or click **Play Album** to queue and play the entire release.
-- Right-click, press-and-hold, or click the menu icon on any track tile, album card, or branched track to open Spot's **Circular Context Menu** for instant actions (`Play Track`, `Play Album`, `Play Next`, `Add Queue`, `Favorite`, `PlayCard`, `Details`).
+| Theme | Aesthetic | Built For |
+| :--- | :--- | :--- |
+| **Spot Music** | Dark OLED canvas (`#0B0B0B`) with `#1ED760` accents and blurred artwork ambience | Immersive, artwork-first listening sessions |
+| **Spot Studio** | Warm-stone editorial surface (`#F5F5F2`) with crisp monochrome hierarchy | Long, low-glare browsing, tagging, and library organizing |
 
-### MiniPlayer & Full Player
-- **Smart Auto-Hide MiniPlayer** — Floating liquid-glass player bar automatically tucks away when playback is stopped/idle and can be recalled or dismissed anytime with `↑` / `↓`.
-- **Full Player** — Fullscreen artwork backdrop with in-player song search pill, queue progress indicators, and persistent window controls at the top bar.
+<details>
+  <summary>Preview Spot Music &amp; Spot Studio design system</summary>
+  <br />
+  <p align="center">
+    <img src="Spot%20Theme%20System_%20Music%20and%20Studio.png" alt="Spot Theme System: Spot Music and Spot Studio" width="100%" />
+  </p>
+</details>
 
-### Flexible Workspace Layout
-- Switch between a resizable **Sidebar** (with quick collapse/expand button) and a sleek **Floating Top Navbar** in **Settings** or from the top bar toggle.
-- Open or collapse the smooth **Right Panel** anytime to inspect **Queue**, **Track Details**, or **History**.
+---
 
-### PlayCards
-Create custom offline playlists (**PlayCards**), reorder tracks, duplicate mixes, and organize moods or listening sessions without copying your physical audio files.
+## Features
 
-### Smart Sort (Preview, Confirm & Undo)
-Want your folders organized on disk into `Artist / Album / Track`? **Smart Sort** generates a full preview first, lets you review conflicts track-by-track, applies changes only after confirmation, and supports **Undo** from operation history.
+### Playback & Spatial Navigation
+- **Album Branched Menu & Circular Context Menu** — Expand any album in **Library → Albums** to inspect and play tracks in disc/track order, or open the **Circular Context Menu** on any track or album for instant actions (`Play Track`, `Play Album`, `Play Next`, `Add Queue`, `Favorite`, `PlayCard`, `Details`).
+- **Auto-Hide MiniPlayer & Full Player** — The floating liquid-glass **MiniPlayer** tucks away automatically when idle (`↑` / `↓` to recall or dismiss). Open the **Full Player** (`F`) for an artwork-first canvas, waveform-backed scrubber, in-player search, and synced lyrics.
+- **Flexible Workspace Layout** — Toggle between a collapsible **Sidebar** (`B`) and a **Floating Top Navbar**, plus a slide-out **Right Panel** for **Queue** (`Q`), **Track Details** (`I`), and **History** (`H`).
+- **Spec-Plate Audio Badges** — Instant format and tier indicators distinguishing **Lossy**, **Lossless**, and **Hi-Res** (`>= 24-bit` or `>= 88.2 kHz`) audio directly from verified stream metadata.
 
-### Metadata Backup & Restore
-Export or restore portable metadata backups (your Spot index, PlayCards, favorites, history, and settings) directly in **Settings → Backup, Restore & Cache**. Backups never duplicate physical audio files.
+### Synced Lyrics & Opt-In Local Transcription
+- **Multi-Format Lyrics Reader** — Reads `.lrc`, Enhanced LRC (word-level timestamps), `.srt`, `.vtt`, `.ttml`, `.ass`, and embedded `ID3 SYLT / USLT` lyrics with automatic encoding detection (`UTF-8`, `UTF-16`, `Shift_JIS`, etc.).
+- **Local Whisper Auto-Lyrics (Opt-In)** — Optionally generate synced lyrics locally using `whisper.cpp` with hardware-tier model recommendations and fast vocal-presence pre-screening. Model downloads remain strictly opt-in from onboarding or **Settings**.
+
+### Library Organization, Backups & Updates
+- **Song Space & Watcher** — Manage multiple root folders with automatic deduplication, missing/moved-file reconciliation, and low-overhead background watching.
+- **PlayCards** — Build custom offline playlists, reorder tracks, and duplicate mixes without copying audio files.
+- **Smart Sort (Preview → Confirm → Undo)** — Organize messy folders into `Artist / Album / Track` with a full collision preview, size verification after move, and crash-safe **Undo** recovery.
+- **Portable Metadata Backups & Signed Updates** — Export or restore `.spot-backup.json` snapshots (index, PlayCards, favorites, history, settings) and check for signed releases under **Settings → Application & Updates**.
+
+---
+
+## Supported Formats
+
+| Extension | Container | Codec | Notes |
+| :--- | :--- | :--- | :--- |
+| `.flac` | FLAC | FLAC | Lossless (Hi-Res verified from actual stream depth/sample rate) |
+| `.wav` | RIFF / WAVE | PCM / ADPCM | Lossless when PCM verified |
+| `.m4a` | MPEG-4 | ALAC / AAC-LC | Distinguishes lossless **ALAC** vs lossy **AAC** |
+| `.mp3` | MPEG | MP3 | Lossy |
+| `.aac` | ADTS | AAC-LC | Lossy |
+| `.ogg` | Ogg | Vorbis | Lossy (`Ogg Opus` is flagged as unsupported) |
 
 ---
 
 ## Keyboard Shortcuts
 
-| Shortcut | Action |
+<details open>
+  <summary>Full shortcut reference (press <code>?</code> anytime in-app)</summary>
+
+| Category | Shortcut | Action |
+| :--- | :--- | :--- |
+| **Playback & Seek** | `Space` / `K` | Play / Pause |
+| | `N` / `Shift+→` | Next track |
+| | `P` / `Shift+←` | Previous track |
+| | `←` / `→` | Seek backward / forward 5s |
+| | `S` | Toggle Shuffle |
+| | `R` | Cycle Repeat (`Off` / `All` / `One`) |
+| | `L` | Favorite / Unfavorite active track |
+| | `Media Keys` | Play / Pause, Next, Previous |
+| **Volume & Player** | `M` | Mute / Unmute |
+| | `+` / `-` | Volume up / down 5% |
+| | `F` | Open / Close Full Player |
+| | `Y` | Open Lyrics in Full Player |
+| | `↑` / `↓` | Volume in Full Player, or Show / Hide MiniPlayer |
+| **Navigation** | `Ctrl+K` / `Cmd+K` | Quick Search |
+| | `Alt+1` – `Alt+6` | Home / Library / PlayCards / Song Space / Smart Sort / Settings |
+| | `Alt+Q` | Queue View |
+| **Workspace** | `Q` / `I` / `H` | Toggle Queue / Details / History drawer |
+| | `T` | Switch Theme (`Spot Music` / `Spot Studio`) |
+| | `B` | Collapse / Expand Sidebar |
+| | `Esc` | Close Full Player, Search, or active drawer |
+
+</details>
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
 | :--- | :--- |
-| `Space` | Play / Pause |
-| `↑` / `↓` | Show / Hide MiniPlayer |
-| `Ctrl+K` | Focus Search |
-| `M` | Mute / Unmute |
-| `Alt+1` / `3` / `4` / `5` | Switch to Home / Library / PlayCards / Queue |
-| `Esc` | Close Full Player or Context Menu |
-| `Media Keys` | Play / Pause, Next, Previous |
+| **Desktop Shell** | Tauri 2 (`windows` NSIS installer, `linux` DEB / AppImage, portable macOS adapter) |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS v4, Zustand, Motion, Lucide & Hugeicons |
+| **Audio Engine** | Rust `symphonia` (probing/decoding) + `cpal` (WASAPI / CoreAudio / ALSA) + `rtrb` lock-free ring buffer |
+| **Persistence** | SQLite (`rusqlite` with WAL mode, foreign keys, and FTS5 search) |
+
+---
+
+## Build from Source
+
+### Prerequisites
+- **Node.js** v20+ (`npm`)
+- **Rust** stable toolchain (`cargo`, `rustc`; MSVC on Windows)
+- **Windows:** Windows 10 (1809+) or Windows 11 with Edge WebView2 Runtime
+- **Linux:** `libwebkit2gtk-4.1-dev`, `libasound2-dev`, `libssl-dev`, `libxdo-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`
+
+### Quick Start
+
+```bash
+# 1. Install frontend dependencies
+npm install
+
+# 2. Launch Spot in development mode
+npm run tauri dev
+```
+
+### Checks & Packaging
+
+```bash
+# Frontend typecheck, Vitest suite, and Vite production bundle
+npm run typecheck
+npm test
+npm run build
+
+# Rust backend test suite (embeds ComCtl32 v6 manifest automatically on Windows)
+npm run test:rust
+
+# Build production installer / package
+npm run tauri build
+```
+
+---
+
+## Documentation
+
+- [Build, Codec, Schema & Recovery Guide](docs/USER_AND_BUILD_GUIDE.md)
+- [Architecture Overview](docs/Architecture.md)
+- [Product Requirements (PRD)](docs/PRD.md)
+- [In-App Updater Guide](docs/app-updater.md)
