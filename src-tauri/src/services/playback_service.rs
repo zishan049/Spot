@@ -12,7 +12,7 @@ use crate::persistence::database::Database;
 use crate::persistence::playback_repo::PlaybackResumeState;
 use parking_lot::Mutex;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
@@ -143,6 +143,20 @@ pub struct PlaybackService {
 impl PlaybackService {
     pub fn new(db: Arc<Mutex<Database>>) -> Arc<Self> {
         let (engine, event_rx) = AudioEngine::new();
+        Self::new_with_engine(db, engine, event_rx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_headless(db: Arc<Mutex<Database>>) -> Arc<Self> {
+        let (engine, event_rx) = AudioEngine::new_headless();
+        Self::new_with_engine(db, engine, event_rx)
+    }
+
+    fn new_with_engine(
+        db: Arc<Mutex<Database>>,
+        engine: AudioEngine,
+        event_rx: std::sync::mpsc::Receiver<DecoderEvent>,
+    ) -> Arc<Self> {
         let engine = Arc::new(engine);
 
         let (initial_queue, resume) = {
@@ -187,7 +201,7 @@ impl PlaybackService {
             app_handle: Arc::new(Mutex::new(None)),
         });
 
-        Self::spawn_coordinator(service.clone(), event_rx);
+        Self::spawn_coordinator(Arc::downgrade(&service), event_rx);
         service
     }
 
@@ -238,7 +252,7 @@ impl PlaybackService {
     }
 
     fn spawn_coordinator(
-        service: Arc<Self>,
+        weak_service: Weak<Self>,
         event_rx: std::sync::mpsc::Receiver<DecoderEvent>,
     ) {
         let _ = std::thread::Builder::new()
@@ -248,7 +262,17 @@ impl PlaybackService {
                 let mut last_persist = Instant::now();
 
                 loop {
-                    while let Ok(evt) = event_rx.try_recv() {
+                    let first_evt = match event_rx.recv_timeout(Duration::from_millis(60)) {
+                        Ok(evt) => Some(evt),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    };
+
+                    let Some(service) = weak_service.upgrade() else {
+                        break;
+                    };
+
+                    for evt in first_evt.into_iter().chain(event_rx.try_iter()) {
                         match evt {
                             DecoderEvent::Loaded {
                                 generation,
@@ -347,8 +371,6 @@ impl PlaybackService {
                         service.persist_resume();
                         last_persist = Instant::now();
                     }
-
-                    std::thread::sleep(Duration::from_millis(60));
                 }
             });
     }
@@ -936,7 +958,7 @@ mod tests {
         let t1_id = tracks[0].id.clone();
         let t2_id = tracks[1].id.clone();
         let shared_db = Arc::new(Mutex::new(db));
-        let svc = PlaybackService::new(shared_db.clone());
+        let svc = PlaybackService::new_headless(shared_db.clone());
 
         {
             let mut m = svc.inner.lock();
@@ -956,6 +978,7 @@ mod tests {
         assert_eq!(svc.queue_tracks()[0].id, t2_id);
         assert!(svc.resume().is_err());
 
+        drop(svc);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1009,7 +1032,7 @@ mod tests {
         let t1_id = tracks[0].id.clone();
         let t2_id = tracks[1].id.clone();
         let shared_db = Arc::new(Mutex::new(db));
-        let svc = PlaybackService::new(shared_db);
+        let svc = PlaybackService::new_headless(shared_db);
 
         {
             let mut m = svc.inner.lock();
@@ -1028,6 +1051,7 @@ mod tests {
         assert_eq!(svc.queue_tracks().len(), 1);
         assert_eq!(svc.queue_tracks()[0].id, t1_id);
 
+        drop(svc);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1069,7 +1093,7 @@ mod tests {
         let id4 = tracks[3].id.clone();
 
         let shared_db = Arc::new(Mutex::new(db));
-        let svc = PlaybackService::new(shared_db);
+        let svc = PlaybackService::new_headless(shared_db);
 
         // Start context playback on [id1, id2, id3]
         svc.play_track(&id1, Some(vec![id1.clone(), id2.clone(), id3.clone()]))
@@ -1098,6 +1122,17 @@ mod tests {
         assert_eq!(st3.queue_index, Some(1));
         assert_eq!(st3.explicit_queue_indices, vec![2]);
 
+        drop(svc);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn headless_playback_service_drops_cleanly_without_audio_hardware() {
+        let db = Arc::new(Mutex::new(Database::open_in_memory().unwrap()));
+        let svc = PlaybackService::new_headless(db);
+        let weak = Arc::downgrade(&svc);
+        assert_eq!(svc.status().state, PlaybackState::Idle);
+        drop(svc);
+        assert!(weak.upgrade().is_none());
     }
 }

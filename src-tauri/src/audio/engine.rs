@@ -12,6 +12,9 @@ pub struct AudioEngine {
     _output_stream: Arc<Mutex<Option<AudioOutputStream>>>,
     output_error: Arc<Mutex<Option<String>>>,
     active_generation: Arc<AtomicU64>,
+    shutdown: Arc<AtomicBool>,
+    worker_thread: Option<std::thread::JoinHandle<()>>,
+    init_thread: Option<std::thread::JoinHandle<()>>,
     position_sec: Arc<Mutex<f64>>,
     duration_sec: Arc<Mutex<f64>>,
     volume: Arc<RwLock<f32>>,
@@ -25,8 +28,32 @@ pub struct AudioEngine {
 unsafe impl Send for AudioEngine {}
 unsafe impl Sync for AudioEngine {}
 
+impl Drop for AudioEngine {
+    fn drop(&mut self) {
+        self.active_generation.fetch_add(1, Ordering::SeqCst);
+        self.is_playing.store(false, Ordering::SeqCst);
+        self.shutdown.store(true, Ordering::SeqCst);
+        self.worker.send(DecoderCommand::Shutdown);
+        if let Some(handle) = self.worker_thread.take() {
+            let _ = handle.join();
+        }
+        if let Some(handle) = self.init_thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
 impl AudioEngine {
     pub fn new() -> (Self, std::sync::mpsc::Receiver<DecoderEvent>) {
+        Self::new_with_audio(true)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_headless() -> (Self, std::sync::mpsc::Receiver<DecoderEvent>) {
+        Self::new_with_audio(false)
+    }
+
+    fn new_with_audio(init_audio: bool) -> (Self, std::sync::mpsc::Receiver<DecoderEvent>) {
         let (producer, consumer) = RingBuffer::<f32>::new(384_000);
         let (event_tx, event_rx) = std::sync::mpsc::channel::<DecoderEvent>();
 
@@ -34,14 +61,16 @@ impl AudioEngine {
         let is_muted = Arc::new(AtomicBool::new(false));
         let needs_flush = Arc::new(AtomicBool::new(false));
         let active_generation = Arc::new(AtomicU64::new(0));
+        let shutdown = Arc::new(AtomicBool::new(false));
         let volume = Arc::new(RwLock::new(0.85f32));
         let position_sec = Arc::new(Mutex::new(0.0f64));
         let duration_sec = Arc::new(Mutex::new(0.0f64));
 
-        let (worker, _worker_thread) = DecoderWorker::spawn(
+        let (worker, worker_thread) = DecoderWorker::spawn(
             producer,
             is_playing.clone(),
             active_generation.clone(),
+            shutdown.clone(),
             duration_sec.clone(),
             position_sec.clone(),
             event_tx,
@@ -52,40 +81,47 @@ impl AudioEngine {
         let sample_rate = Arc::new(Mutex::new(None));
         let channels = Arc::new(Mutex::new(None));
 
-        let out_clone = output_stream.clone();
-        let err_clone = output_error.clone();
-        let sr_clone = sample_rate.clone();
-        let ch_clone = channels.clone();
-        let vol_clone = volume.clone();
-        let muted_clone = is_muted.clone();
-        let playing_clone = is_playing.clone();
-        let pos_clone = position_sec.clone();
-        let flush_clone = needs_flush.clone();
-        let dur_clone = duration_sec.clone();
+        let init_thread = if init_audio {
+            let out_clone = output_stream.clone();
+            let err_clone = output_error.clone();
+            let sr_clone = sample_rate.clone();
+            let ch_clone = channels.clone();
+            let vol_clone = volume.clone();
+            let muted_clone = is_muted.clone();
+            let playing_clone = is_playing.clone();
+            let pos_clone = position_sec.clone();
+            let flush_clone = needs_flush.clone();
+            let dur_clone = duration_sec.clone();
 
-        let _ = std::thread::Builder::new()
-            .name("spot-audio-init".to_string())
-            .spawn(move || {
-                match AudioOutputStream::new(
-                    consumer,
-                    vol_clone,
-                    muted_clone,
-                    playing_clone,
-                    pos_clone,
-                    flush_clone,
-                    dur_clone,
-                ) {
-                    Ok(stream) => {
-                        *sr_clone.lock() = Some(stream.sample_rate);
-                        *ch_clone.lock() = Some(stream.channels);
-                        *out_clone.lock() = Some(stream);
+            std::thread::Builder::new()
+                .name("spot-audio-init".to_string())
+                .spawn(move || {
+                    match AudioOutputStream::new(
+                        consumer,
+                        vol_clone,
+                        muted_clone,
+                        playing_clone,
+                        pos_clone,
+                        flush_clone,
+                        dur_clone,
+                    ) {
+                        Ok(stream) => {
+                            *sr_clone.lock() = Some(stream.sample_rate);
+                            *ch_clone.lock() = Some(stream.channels);
+                            *out_clone.lock() = Some(stream);
+                        }
+                        Err(err) => {
+                            log::warn!("Audio output initialization failed: {}", err);
+                            *err_clone.lock() = Some(err);
+                        }
                     }
-                    Err(err) => {
-                        log::warn!("Audio output initialization failed: {}", err);
-                        *err_clone.lock() = Some(err);
-                    }
-                }
-            });
+                })
+                .ok()
+        } else {
+            drop(consumer);
+            *output_error.lock() = Some("Headless test audio mode.".to_string());
+            None
+        };
 
         (
             Self {
@@ -93,6 +129,9 @@ impl AudioEngine {
                 _output_stream: output_stream,
                 output_error,
                 active_generation,
+                shutdown,
+                worker_thread: Some(worker_thread),
+                init_thread,
                 position_sec,
                 duration_sec,
                 volume,

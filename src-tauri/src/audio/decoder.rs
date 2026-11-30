@@ -29,6 +29,7 @@ pub enum DecoderCommand {
     Stop {
         generation: u64,
     },
+    Shutdown,
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +56,7 @@ impl DecoderWorker {
         mut producer: Producer<f32>,
         is_playing: Arc<AtomicBool>,
         active_generation: Arc<AtomicU64>,
+        shutdown: Arc<AtomicBool>,
         atomic_duration: Arc<Mutex<f64>>,
         atomic_position: Arc<Mutex<f64>>,
         event_tx: std::sync::mpsc::Sender<DecoderEvent>,
@@ -67,8 +69,19 @@ impl DecoderWorker {
                 let mut pending_cmd: Option<DecoderCommand> = None;
 
                 loop {
-                    let next_cmd = pending_cmd.take().or_else(|| command_rx.try_recv().ok());
+                    if shutdown.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let next_cmd = match pending_cmd.take() {
+                        Some(cmd) => Some(cmd),
+                        None => match command_rx.recv_timeout(Duration::from_millis(15)) {
+                            Ok(cmd) => Some(cmd),
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        },
+                    };
                     match next_cmd {
+                        Some(DecoderCommand::Shutdown) => break,
                         Some(DecoderCommand::Load {
                             generation,
                             path,
@@ -87,6 +100,7 @@ impl DecoderWorker {
                                 &mut producer,
                                 &is_playing,
                                 &active_generation,
+                                &shutdown,
                                 &atomic_duration,
                                 &atomic_position,
                                 &command_rx,
@@ -94,9 +108,7 @@ impl DecoderWorker {
                             );
                         }
                         Some(DecoderCommand::Stop { .. }) | Some(DecoderCommand::Seek { .. }) => {}
-                        None => {
-                            std::thread::sleep(Duration::from_millis(15));
-                        }
+                        None => {}
                     }
                 }
             })
@@ -294,6 +306,7 @@ fn run_file_playback(
     producer: &mut Producer<f32>,
     is_playing: &Arc<AtomicBool>,
     active_generation: &Arc<AtomicU64>,
+    shutdown: &Arc<AtomicBool>,
     atomic_duration: &Arc<Mutex<f64>>,
     atomic_position: &Arc<Mutex<f64>>,
     command_rx: &std::sync::mpsc::Receiver<DecoderCommand>,
@@ -399,12 +412,13 @@ fn run_file_playback(
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
 
     loop {
-        if active_generation.load(Ordering::Relaxed) != generation {
+        if shutdown.load(Ordering::Relaxed) || active_generation.load(Ordering::Relaxed) != generation {
             return None;
         }
 
         if let Ok(cmd) = command_rx.try_recv() {
             match cmd {
+                DecoderCommand::Shutdown => return Some(DecoderCommand::Shutdown),
                 DecoderCommand::Load { .. } => return Some(cmd),
                 DecoderCommand::Stop { generation: g } if g >= generation => return None,
                 DecoderCommand::Stop { .. } => {}
@@ -506,11 +520,14 @@ fn run_file_playback(
             // Wait until the audio ring buffer drains (or user seeks/loads/stops) before signaling Ended.
             let ring_cap = producer.buffer().capacity();
             while producer.slots() < ring_cap {
-                if active_generation.load(Ordering::Relaxed) != generation {
+                if shutdown.load(Ordering::Relaxed)
+                    || active_generation.load(Ordering::Relaxed) != generation
+                {
                     return None;
                 }
                 if let Ok(cmd) = command_rx.try_recv() {
                     match cmd {
+                        DecoderCommand::Shutdown => return Some(DecoderCommand::Shutdown),
                         DecoderCommand::Load { .. } => return Some(cmd),
                         DecoderCommand::Stop { .. } => return None,
                         DecoderCommand::Seek {

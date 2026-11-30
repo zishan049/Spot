@@ -131,7 +131,10 @@ jobs:
       - name: Check Rust build & tests (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          RUST_BACKTRACE: 1
         run: |
+          $ErrorActionPreference = 'Stop'
           $manifest = (Resolve-Path 'src-tauri/Cargo.toml').Path
           $expectedManifest = $manifest.ToLowerInvariant()
           $json = cargo rustc --lib --profile test --manifest-path $manifest --message-format=json-render-diagnostics -- `
@@ -157,7 +160,12 @@ jobs:
             exit 1
           }
           & $exe
-          exit $LASTEXITCODE
+          $testExit = $LASTEXITCODE
+          if ($testExit -ne 0) {
+            $hexExit = '0x{0:X8}' -f ([BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$testExit), 0))
+            Write-Host "::error::Rust test binary exited with code $testExit ($hexExit)."
+            exit $testExit
+          }
 
       - name: Check Rust build & tests (Linux)
         if: runner.os != 'Windows'
