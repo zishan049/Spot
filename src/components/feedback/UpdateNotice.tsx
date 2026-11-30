@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { formatUpdateBytes, useUpdaterStore } from '../../stores/useUpdaterStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import { ReleaseNotesBody } from './ReleaseNotesBody';
 
 export const UpdateNotice: React.FC = () => {
   const {
@@ -201,8 +202,8 @@ export const UpdateNotice: React.FC = () => {
                 </button>
               </div>
 
-              <div className="max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 p-3.5 text-xs leading-relaxed whitespace-pre-wrap text-[var(--text-secondary)] font-mono-tech">
-                {releaseNotes ?? 'No release notes provided.'}
+              <div className="max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 p-3.5">
+                <ReleaseNotesBody markdown={releaseNotes} />
               </div>
 
               <div className="flex items-center justify-end gap-2">

@@ -40,13 +40,134 @@ jobs:
             ${{ runner.os }}-vite-
 
       - name: Typecheck
-        run: npm run typecheck
+        id: typecheck
+        run: |
+          set -o pipefail
+          npm run typecheck 2>&1 | tee "$RUNNER_TEMP/typecheck.log"
 
       - name: Run frontend tests
-        run: npm test
+        id: vitest
+        run: |
+          set -o pipefail
+          npx vitest run --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/vitest-report.json" 2>&1 | tee "$RUNNER_TEMP/vitest.log"
 
       - name: Build frontend
-        run: npm run build
+        id: build
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Write Frontend CI Summary
+        if: always()
+        shell: bash
+        run: |
+          node - <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+
+          const tempDir = process.env.RUNNER_TEMP || '/tmp';
+          const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+          if (!summaryFile) process.exit(0);
+
+          const icon = (outcome) => {
+            if (outcome === 'success') return '✅ Pass';
+            if (outcome === 'failure') return '❌ Fail';
+            if (outcome === 'cancelled') return '🚫 Cancelled';
+            return '⏭️ Skipped';
+          };
+
+          const outcomes = {
+            typecheck: '${{ steps.typecheck.outcome }}',
+            vitest: '${{ steps.vitest.outcome }}',
+            build: '${{ steps.build.outcome }}',
+          };
+
+          const allPassed = Object.values(outcomes).every((o) => o === 'success');
+
+          let vitestDetails = '—';
+          let failedTests = [];
+          const vitestJsonPath = path.join(tempDir, 'vitest-report.json');
+          if (fs.existsSync(vitestJsonPath)) {
+            try {
+              const report = JSON.parse(fs.readFileSync(vitestJsonPath, 'utf8'));
+              const passed = report.numPassedTests ?? 0;
+              const failed = report.numFailedTests ?? 0;
+              const skipped = (report.numPendingTests ?? 0) + (report.numTodoTests ?? 0);
+              const suites = report.numTotalTestSuites ?? 0;
+              vitestDetails = `${passed} passed, ${failed} failed, ${skipped} skipped (${suites} suites)`;
+
+              for (const suite of report.testResults || []) {
+                const relFile = path.relative(process.cwd(), suite.name || '');
+                for (const assertion of suite.assertionResults || []) {
+                  if (assertion.status === 'failed') {
+                    const msg = (assertion.failureMessages || []).join('\n').trim();
+                    failedTests.push({
+                      file: relFile,
+                      title: assertion.fullName || assertion.title,
+                      message: msg.split('\n').slice(0, 12).join('\n'),
+                    });
+                  }
+                }
+              }
+            } catch {
+              vitestDetails = 'Report unavailable';
+            }
+          }
+
+          const lines = [
+            `## ${allPassed ? '✅' : '❌'} Desktop Frontend CI`,
+            '',
+            '| Check | Status | Details |',
+            '|---|---|---|',
+            `| Typecheck (\`tsc --noEmit\`) | ${icon(outcomes.typecheck)} | — |`,
+            `| Unit & Integration (\`vitest\`) | ${icon(outcomes.vitest)} | ${vitestDetails} |`,
+            `| Vite Build (\`npm run build\`) | ${icon(outcomes.build)} | — |`,
+            '',
+          ];
+
+          if (!allPassed) {
+            lines.push('### Failure Summary', '');
+
+            if (outcomes.typecheck === 'failure') {
+              const logPath = path.join(tempDir, 'typecheck.log');
+              const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '';
+              const tsErrors = log
+                .split(/\r?\n/)
+                .filter((l) => /error TS\d+:/.test(l))
+                .slice(0, 30);
+              const snippet = tsErrors.length > 0 ? tsErrors.join('\n') : log.split(/\r?\n/).slice(-30).join('\n');
+              lines.push('<details open>', '<summary><strong>Typecheck Errors</strong></summary>', '', '```text', snippet.trim() || 'See job logs.', '```', '</details>', '');
+            }
+
+            if (outcomes.vitest === 'failure') {
+              lines.push('<details open>', `<summary><strong>Failed Vitest Tests (${failedTests.length})</strong></summary>`, '');
+              if (failedTests.length > 0) {
+                for (const t of failedTests.slice(0, 20)) {
+                  lines.push(`- **\`${t.file}\`** — ${t.title}`);
+                  if (t.message) {
+                    lines.push('  ```text', t.message, '  ```');
+                  }
+                }
+                if (failedTests.length > 20) {
+                  lines.push(`_...and ${failedTests.length - 20} more failed tests._`);
+                }
+              } else {
+                const logPath = path.join(tempDir, 'vitest.log');
+                const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '';
+                lines.push('```text', log.split(/\r?\n/).slice(-40).join('\n').trim() || 'See job logs.', '```');
+              }
+              lines.push('</details>', '');
+            }
+
+            if (outcomes.build === 'failure') {
+              const logPath = path.join(tempDir, 'build.log');
+              const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '';
+              lines.push('<details open>', '<summary><strong>Build Errors</strong></summary>', '', '```text', log.split(/\r?\n/).slice(-40).join('\n').trim() || 'See job logs.', '```', '</details>', '');
+            }
+          }
+
+          fs.appendFileSync(summaryFile, lines.join('\n') + '\n', 'utf8');
+          EOF
 
   desktop-ci:
     name: Desktop Rust (${{ matrix.platform }})
@@ -114,7 +235,10 @@ jobs:
             ${{ runner.os }}-vite-
 
       - name: Build Dist
-        run: npm run build
+        id: dist
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee "$RUNNER_TEMP/dist.log"
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -129,18 +253,25 @@ jobs:
           cache-on-failure: true
 
       - name: Check Rust build & tests (Windows)
+        id: rust_win
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           RUST_BACKTRACE: 1
         run: |
-          $ErrorActionPreference = 'Stop'
+          $ErrorActionPreference = 'Continue'
           $manifest = (Resolve-Path 'src-tauri/Cargo.toml').Path
           $expectedManifest = $manifest.ToLowerInvariant()
+          $buildLog = Join-Path $env:RUNNER_TEMP 'rust-build.log'
+          $testLog = Join-Path $env:RUNNER_TEMP 'rust-test.log'
+
           $json = cargo rustc --lib --profile test --manifest-path $manifest --message-format=json-render-diagnostics -- `
             -C "link-arg=/MANIFEST:EMBED" `
-            -C "link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            -C "link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'" 2>&1 |
+            Tee-Object -FilePath $buildLog
+          $buildExit = $LASTEXITCODE
+          if ($buildExit -ne 0) { exit $buildExit }
+
           $exe = $null
           foreach ($line in $json) {
             if ($line -match '^\{') {
@@ -159,7 +290,8 @@ jobs:
             Write-Error "Could not locate compiled Rust lib test binary from Cargo output."
             exit 1
           }
-          & $exe
+
+          & $exe 2>&1 | Tee-Object -FilePath $testLog
           $testExit = $LASTEXITCODE
           if ($testExit -ne 0) {
             $hexExit = '0x{0:X8}' -f ([BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$testExit), 0))
@@ -168,6 +300,159 @@ jobs:
           }
 
       - name: Check Rust build & tests (Linux)
+        id: rust_linux
         if: runner.os != 'Windows'
         working-directory: src-tauri
-        run: cargo test
+        run: |
+          set -o pipefail
+          cargo test 2>&1 | tee "$RUNNER_TEMP/rust-test.log"
+
+      - name: Write Rust CI Summary
+        if: always()
+        shell: bash
+        run: |
+          node - <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+
+          const tempDir = process.env.RUNNER_TEMP || '/tmp';
+          const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+          if (!summaryFile) process.exit(0);
+
+          const platform = '${{ matrix.platform }}';
+          const isWindows = platform === 'windows';
+          const distOutcome = '${{ steps.dist.outcome }}';
+          const rustOutcome = isWindows
+            ? '${{ steps.rust_win.outcome }}'
+            : '${{ steps.rust_linux.outcome }}';
+
+          const icon = (outcome) => {
+            if (outcome === 'success') return '✅ Pass';
+            if (outcome === 'failure') return '❌ Fail';
+            if (outcome === 'cancelled') return '🚫 Cancelled';
+            return '⏭️ Skipped';
+          };
+
+          const testLogPath = path.join(tempDir, 'rust-test.log');
+          const buildLogPath = path.join(tempDir, 'rust-build.log');
+          const distLogPath = path.join(tempDir, 'dist.log');
+
+          const testLog = fs.existsSync(testLogPath) ? fs.readFileSync(testLogPath, 'utf8') : '';
+          const buildLog = fs.existsSync(buildLogPath) ? fs.readFileSync(buildLogPath, 'utf8') : '';
+
+          // Aggregate "test result: ok. X passed; Y failed; Z ignored;" lines
+          let passed = 0;
+          let failed = 0;
+          let ignored = 0;
+          let foundResult = false;
+          const resultRegex = /test result:\s+\w+\.\s+(\d+)\s+passed;\s+(\d+)\s+failed;\s+(\d+)\s+ignored;/g;
+          let match;
+          while ((match = resultRegex.exec(testLog)) !== null) {
+            foundResult = true;
+            passed += Number(match[1]);
+            failed += Number(match[2]);
+            ignored += Number(match[3]);
+          }
+
+          const rustDetails = foundResult
+            ? `${passed} passed, ${failed} failed, ${ignored} ignored`
+            : rustOutcome === 'failure'
+              ? 'Build or test runner failed'
+              : '—';
+
+          const allPassed = distOutcome === 'success' && rustOutcome === 'success';
+
+          const lines = [
+            `## ${allPassed ? '✅' : '❌'} Desktop Rust (${platform})`,
+            '',
+            '| Step | Status | Details |',
+            '|---|---|---|',
+            `| Build Dist (\`npm run build\`) | ${icon(distOutcome)} | — |`,
+            `| Rust Build & Tests | ${icon(rustOutcome)} | ${rustDetails} |`,
+            '',
+          ];
+
+          if (!allPassed) {
+            lines.push('### Failure Summary', '');
+
+            if (distOutcome === 'failure') {
+              const distLog = fs.existsSync(distLogPath) ? fs.readFileSync(distLogPath, 'utf8') : '';
+              lines.push(
+                '<details open>',
+                '<summary><strong>Dist Build Errors</strong></summary>',
+                '',
+                '```text',
+                distLog.split(/\r?\n/).slice(-40).join('\n').trim() || 'See job logs.',
+                '```',
+                '</details>',
+                ''
+              );
+            }
+
+            if (rustOutcome === 'failure') {
+              // Extract either failed tests block or compiler errors
+              const failedTestLines = testLog
+                .split(/\r?\n/)
+                .filter((l) => /^test .+ \.\.\. FAILED$/.test(l.trim()));
+
+              const failuresBlockMatch = testLog.match(/failures:\s*\r?\n([\s\S]*?)(?:\r?\ntest result:|$)/);
+              const compilerErrors = (buildLog + '\n' + testLog)
+                .split(/\r?\n/)
+                .filter((l) => /^error(\[E\d+\])?:/.test(l.trim()) || /^ --> /.test(l))
+                .slice(0, 40);
+
+              lines.push('<details open>', '<summary><strong>Rust Failure Details</strong></summary>', '');
+              if (failedTestLines.length > 0) {
+                lines.push(`Failed tests (${failedTestLines.length}):`);
+                for (const t of failedTestLines.slice(0, 20)) {
+                  lines.push(`- \`${t.replace(/\s+\.\.\.\s+FAILED$/, '').replace(/^test\s+/, '')}\``);
+                }
+                if (failuresBlockMatch && failuresBlockMatch[1].trim()) {
+                  lines.push('', '```text', failuresBlockMatch[1].trim().split(/\r?\n/).slice(0, 45).join('\n'), '```');
+                }
+              } else if (compilerErrors.length > 0) {
+                lines.push('```text', compilerErrors.join('\n'), '```');
+              } else {
+                const fallback = (testLog || buildLog).split(/\r?\n/).slice(-40).join('\n').trim();
+                lines.push('```text', fallback || 'See job logs.', '```');
+              }
+              lines.push('</details>', '');
+            }
+          }
+
+          fs.appendFileSync(summaryFile, lines.join('\n') + '\n', 'utf8');
+          EOF
+
+  ci-summary:
+    name: CI Summary
+    needs: [frontend, desktop-ci]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish Overall CI Status
+        run: |
+          icon() {
+            case "$1" in
+              success) echo "✅ Pass" ;;
+              failure) echo "❌ Fail" ;;
+              cancelled) echo "🚫 Cancelled" ;;
+              *) echo "⏭️ $1" ;;
+            esac
+          }
+
+          FE="${{ needs.frontend.result }}"
+          RUST="${{ needs.desktop-ci.result }}"
+
+          {
+            echo "## Spot Desktop CI Rollup"
+            echo ""
+            echo "| Job | Result |"
+            echo "|---|---|"
+            echo "| Desktop Frontend (Typecheck, Vitest & Build) | $(icon "$FE") |"
+            echo "| Desktop Rust (Windows & Linux) | $(icon "$RUST") |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$FE" != "success" || "$RUST" != "success" ]]; then
+            echo "::error::One or more CI jobs failed (frontend=$FE, desktop-ci=$RUST)."
+            exit 1
+          fi

@@ -33,6 +33,7 @@ import { useSettingsStore } from '../../stores/useSettingsStore';
 import { formatUpdateBytes, useUpdaterStore } from '../../stores/useUpdaterStore';
 import { hydrateStoresFromSettings } from '../../stores/hydratePreferences';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
+import { ReleaseNotesBody } from '../../components/feedback/ReleaseNotesBody';
 import {
   toSpotError,
   type NavLayout,
@@ -949,8 +950,8 @@ export const SettingsView: React.FC = () => {
                     </div>
 
                     {updater.releaseNotes && (
-                      <div className="text-[11px] text-[var(--text-secondary)] max-h-28 overflow-y-auto whitespace-pre-wrap p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 font-mono-tech">
-                        {updater.releaseNotes}
+                      <div className="max-h-36 overflow-y-auto p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80">
+                        <ReleaseNotesBody markdown={updater.releaseNotes} />
                       </div>
                     )}
 

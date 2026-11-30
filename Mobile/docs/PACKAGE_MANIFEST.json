@@ -1,0 +1,33 @@
+{
+  "project": "Spot Desktop",
+  "generated": "2026-11-30",
+  "format": "Markdown documentation",
+  "files": [
+    "AGENTS.md",
+    "APP_FLOW.md",
+    "ARCHITECTURE.md",
+    "AUTHENTICATION_AUTHORIZATION.md",
+    "CONTEXT.md",
+    "DESIGN.md",
+    "DEVELOPMENT_PLAN.md",
+    "GLOSSARY.md",
+    "INDEX.md",
+    "MVP.md",
+    "ONBOARDING.md",
+    "PRD.md",
+    "PROMPT.md",
+    "QA.md",
+    "README.md",
+    "RULES.md",
+    "SECURITY.md",
+    "UI_WIREFRAME.md",
+    "USER_QUERIES.md",
+    "WIREFRAME.md",
+    "PROJECT_SUMMARY.md"
+  ],
+  "notes": [
+    "Desktop-specific adaptation of the established Spot local-first product direction.",
+    "Framework and OS targets remain TBD pending repository audit.",
+    "Reference codebase paths are recorded but were not directly inspected."
+  ]
+}
