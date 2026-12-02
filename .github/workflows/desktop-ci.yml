@@ -189,6 +189,8 @@ jobs:
             os: windows-latest
           - platform: linux
             os: ubuntu-22.04
+          - platform: macos
+            os: macos-latest
 
     steps:
       - name: Checkout repository
@@ -305,8 +307,8 @@ jobs:
             exit $testExit
           }
 
-      - name: Check Rust build & tests (Linux)
-        id: rust_linux
+      - name: Check Rust build & tests (${{ runner.os }})
+        id: rust_unix
         if: runner.os != 'Windows'
         working-directory: src-tauri
         run: |
@@ -336,7 +338,7 @@ jobs:
           const distOutcome = '${{ steps.dist.outcome }}';
           const rustOutcome = isWindows
             ? '${{ steps.rust_win.outcome }}'
-            : '${{ steps.rust_linux.outcome }}';
+            : '${{ steps.rust_unix.outcome }}';
 
           const icon = (outcome) => {
             if (outcome === 'success') return '✅ Pass';
@@ -461,7 +463,7 @@ jobs:
             echo "| Job | Result |"
             echo "|---|---|"
             echo "| Desktop Frontend (Typecheck, Vitest & Build) | $(icon "$FE") |"
-            echo "| Desktop Rust (Windows & Linux) | $(icon "$RUST") |"
+            echo "| Desktop Rust (Windows, Linux & macOS) | $(icon "$RUST") |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [[ "$FE" != "success" || "$RUST" != "success" ]]; then

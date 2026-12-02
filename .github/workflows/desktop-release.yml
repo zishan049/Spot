@@ -44,6 +44,10 @@ jobs:
           - platform: linux
             os: ubuntu-22.04
             args: '--bundles deb,appimage'
+          - platform: macos
+            os: macos-latest
+            rust_targets: 'aarch64-apple-darwin,x86_64-apple-darwin'
+            args: '--target universal-apple-darwin --bundles app,dmg'
 
     steps:
       - name: Checkout repository
@@ -86,6 +90,8 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets || '' }}
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -110,6 +116,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
         with:
           tagName: ${{ github.event.inputs.version || github.ref_name }}
           releaseName: 'Spot ${{ github.event.inputs.version || github.ref_name }}'
@@ -125,6 +132,9 @@ jobs:
             |----------|------|
             | Windows  | `Spot_*_x64-setup.exe` (NSIS installer) |
             | Linux    | `.deb` (Debian/Ubuntu) · `.AppImage` (portable) |
+            | macOS    | `Spot_*_universal.dmg` (Apple Silicon & Intel) |
+
+            > **macOS:** Builds are ad-hoc signed (not notarized); on first launch, right-click **Spot.app** → **Open** (or run `xattr -cr /Applications/Spot.app`).
 
             > In-app updates: **Settings → Application & Updates → Check for Updates**
           releaseDraft: false
