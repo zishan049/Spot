@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
-import { AppShell } from '../components/layout/AppShell';
+import { AppShell, RoutePane } from '../components/layout/AppShell';
 import { FullPlayer } from '../components/player/FullPlayer';
 import { UpdateNotice } from '../components/feedback/UpdateNotice';
 import {
@@ -40,6 +40,12 @@ import { TrackDetailsView } from '../features/track-details/TrackDetailsView';
 
 export const App: React.FC = () => {
   const route = useAppStore((s) => s.route);
+  const visitedCachedRoutesRef = useRef({
+    home: route === 'home',
+    library: route === 'library',
+  });
+  if (route === 'home') visitedCachedRoutesRef.current.home = true;
+  if (route === 'library') visitedCachedRoutesRef.current.library = true;
   const bootstrap = useAppStore((s) => s.bootstrap);
   const setSplashRevealStage = useAppStore((s) => s.setSplashRevealStage);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
@@ -51,12 +57,20 @@ export const App: React.FC = () => {
   const onboardingCompleted = useSettingsStore((s) => s.settings.onboardingCompleted);
   const currentTrack = usePlaybackStore((s) => s.currentTrack);
   const isPreparingModel = useLyricsStore((s) => s.isPreparingModel);
+  const bootUpdateHeld = useUpdaterStore(
+    (s) => s.isBootAutoUpdateActive && !s.bootUpdateDismissed
+  );
   const hasAutoCheckedUpdatesRef = useRef(false);
   const hasAutoPreparedModelRef = useRef(false);
 
   const [startupReady, setStartupReady] = useState<boolean>(() => !isTauriRuntime());
   const [minSettleElapsed, setMinSettleElapsed] = useState<boolean>(() => !isTauriRuntime());
   const [minSplashElapsed, setMinSplashElapsed] = useState<boolean>(() => !isTauriRuntime());
+
+  const showBootSplash =
+    isTauriRuntime() && (!startupReady || !minSplashElapsed || bootUpdateHeld);
+  const isBootSplashShownRef = useRef(showBootSplash);
+  isBootSplashShownRef.current = showBootSplash;
 
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -121,12 +135,24 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (hasAutoCheckedUpdatesRef.current) return;
-    if (!isTauriRuntime() || !settingsLoaded || !startupReady || !minSplashElapsed) return;
+    if (!isTauriRuntime() || !settingsLoaded) return;
     hasAutoCheckedUpdatesRef.current = true;
     if (autoCheckUpdates) {
-      void useUpdaterStore.getState().checkForUpdates(true);
+      void useUpdaterStore
+        .getState()
+        .runBootAutoUpdate(() => isBootSplashShownRef.current);
     }
-  }, [autoCheckUpdates, minSplashElapsed, settingsLoaded, startupReady]);
+  }, [autoCheckUpdates, settingsLoaded]);
+
+  useEffect(() => {
+    if (!onboardingCompleted) {
+      hasAutoPreparedModelRef.current = false;
+      visitedCachedRoutesRef.current = {
+        home: route === 'home',
+        library: route === 'library',
+      };
+    }
+  }, [onboardingCompleted, route]);
 
   useEffect(() => {
     if (hasAutoPreparedModelRef.current) return;
@@ -152,6 +178,7 @@ export const App: React.FC = () => {
         }),
         listenTyped<ScanResultSummary>(EVENTS.SCAN_COMPLETED, (s) => {
           void useLibraryStore.getState().handleScanCompleted(s);
+          void usePlayCardsStore.getState().loadPlayCards();
         }),
         listenTyped<SpotError>(EVENTS.SCAN_FAILED, (e) => {
           useLibraryStore.getState().handleScanFailed(e);
@@ -253,23 +280,49 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const showBootSplash = isTauriRuntime() && (!startupReady || !minSplashElapsed);
-
   return (
     <>
       <AppShell>
-        {route === 'home' && <HomeView />}
-        {route === 'library' && <LibraryView />}
-        {route === 'playcards' && <PlayCardsView />}
-        {route === 'song-space' && <SongSpaceView />}
-        {route === 'smart-sort' && <SmartSortView />}
-        {route === 'settings' && <SettingsView />}
-        {route === 'track-details' && <TrackDetailsView />}
+        {visitedCachedRoutesRef.current.home && (
+          <RoutePane paneRoute="home">
+            <HomeView />
+          </RoutePane>
+        )}
+        {visitedCachedRoutesRef.current.library && (
+          <RoutePane paneRoute="library" isLibrary>
+            <LibraryView />
+          </RoutePane>
+        )}
+        {route === 'playcards' && (
+          <RoutePane paneRoute="playcards">
+            <PlayCardsView />
+          </RoutePane>
+        )}
+        {route === 'song-space' && (
+          <RoutePane paneRoute="song-space">
+            <SongSpaceView />
+          </RoutePane>
+        )}
+        {route === 'smart-sort' && (
+          <RoutePane paneRoute="smart-sort">
+            <SmartSortView />
+          </RoutePane>
+        )}
+        {route === 'settings' && (
+          <RoutePane paneRoute="settings">
+            <SettingsView />
+          </RoutePane>
+        )}
+        {route === 'track-details' && (
+          <RoutePane paneRoute="track-details">
+            <TrackDetailsView />
+          </RoutePane>
+        )}
       </AppShell>
       <FullPlayer />
       <AddToPlayCardModal />
-      <UpdateNotice />
-      {settingsLoaded && !showBootSplash && <FirstLaunchWizard />}
+      {!showBootSplash && <UpdateNotice />}
+      {settingsLoaded && !showBootSplash && !onboardingCompleted && <FirstLaunchWizard />}
       <AnimatePresence>
         {showBootSplash && <AppLoadingScreen />}
       </AnimatePresence>

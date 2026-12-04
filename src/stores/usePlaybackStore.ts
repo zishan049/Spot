@@ -51,7 +51,9 @@ interface PlaybackStoreState {
   handlePositionEvent: (payload: PlaybackPositionPayload) => void;
   handleQueueChangedEvent: (tracks: TrackRow[]) => void;
   reconcileWithLibraryIds: (validTrackIds: Set<string>) => void;
+  syncTrackFavorite: (trackId: string, isFavorite: boolean) => void;
   clearError: () => void;
+  resetStore: () => void;
 }
 
 export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
@@ -654,4 +656,41 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
   },
 
   clearError: () => set({ error: null }),
+
+  syncTrackFavorite: (trackId, isFavorite) =>
+    set((s) => ({
+      currentTrack:
+        s.currentTrack && s.currentTrack.id === trackId
+          ? { ...s.currentTrack, isFavorite }
+          : s.currentTrack,
+      queue: s.queue.map((t) => (t.id === trackId ? { ...t, isFavorite } : t)),
+      history: s.history.map((item) =>
+        item.track.id === trackId
+          ? { ...item, track: { ...item.track, isFavorite } }
+          : item
+      ),
+    })),
+
+  resetStore: () =>
+    set({
+      status: {
+        state: 'idle',
+        currentTrackId: null,
+        queueIndex: null,
+        explicitQueueIndices: [],
+        positionMs: 0,
+        durationMs: 0,
+        volume: 0.85,
+        isMuted: false,
+        repeatMode: 'off',
+        shuffle: false,
+        outputSampleRateHz: null,
+        outputChannels: null,
+        errorMessage: null,
+      },
+      currentTrack: null,
+      queue: [],
+      history: [],
+      error: null,
+    }),
 }));

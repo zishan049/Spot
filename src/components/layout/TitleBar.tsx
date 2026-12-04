@@ -26,21 +26,22 @@ import { AnimatedThemeToggle } from '../ui/AnimatedThemeToggle';
 export const TitleBar: React.FC = () => {
   const [isMaximized, setIsMaximized] = useState(false);
 
-  const {
-    navigate,
-    isSearchOpen,
-    toggleSearch,
-    rightPanel,
-    toggleRightPanel,
-    isFullPlayerOpen,
-    setFullPlayerOpen,
-  } = useAppStore();
-  const { settings, toggleTheme, toggleNavLayout } = useSettingsStore();
+  const navigate = useAppStore((s) => s.navigate);
+  const isSearchOpen = useAppStore((s) => s.isSearchOpen);
+  const toggleSearch = useAppStore((s) => s.toggleSearch);
+  const rightPanel = useAppStore((s) => s.rightPanel);
+  const toggleRightPanel = useAppStore((s) => s.toggleRightPanel);
+  const isFullPlayerOpen = useAppStore((s) => s.isFullPlayerOpen);
+  const setFullPlayerOpen = useAppStore((s) => s.setFullPlayerOpen);
+  const navLayout = useSettingsStore((s) => s.settings.navLayout);
+  const theme = useSettingsStore((s) => s.settings.theme);
+  const toggleTheme = useSettingsStore((s) => s.toggleTheme);
+  const toggleNavLayout = useSettingsStore((s) => s.toggleNavLayout);
   const playbackState = usePlaybackStore((s) => s.status.state);
 
   const isPlaying = playbackState === 'playing';
-  const isTopbar = settings.navLayout === 'topbar';
-  const isStudio = settings.theme === 'studio';
+  const isTopbar = navLayout === 'topbar';
+  const isStudio = theme === 'studio';
 
   useEffect(() => {
     if (!isTauriRuntime()) return;

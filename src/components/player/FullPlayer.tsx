@@ -94,14 +94,23 @@ function renderGlowingWords(line: LyricLine, wordIndex: number) {
 }
 
 export const FullPlayer: React.FC = () => {
-  const {
-    isFullPlayerOpen,
-    setFullPlayerOpen,
-    fullPlayerTab: tab,
-    setFullPlayerTab: setTab,
-    openTrackDetails,
-    openSearch,
-  } = useAppStore();
+  const isFullPlayerOpen = useAppStore((s) => s.isFullPlayerOpen);
+  const hasCurrentTrack = usePlaybackStore((s) => Boolean(s.currentTrack));
+
+  return (
+    <AnimatePresence>
+      {isFullPlayerOpen && hasCurrentTrack && <FullPlayerOverlay key="full-player-shell" />}
+    </AnimatePresence>
+  );
+};
+
+const FullPlayerOverlay: React.FC = () => {
+  const isFullPlayerOpen = useAppStore((s) => s.isFullPlayerOpen);
+  const setFullPlayerOpen = useAppStore((s) => s.setFullPlayerOpen);
+  const tab = useAppStore((s) => s.fullPlayerTab);
+  const setTab = useAppStore((s) => s.setFullPlayerTab);
+  const openTrackDetails = useAppStore((s) => s.openTrackDetails);
+  const openSearch = useAppStore((s) => s.openSearch);
   const {
     status,
     currentTrack,
@@ -121,9 +130,19 @@ export const FullPlayer: React.FC = () => {
   const artworkUrl = useLibraryStore((s) =>
     currentTrack ? s.artworkUrls[currentTrack.id] : null
   );
-  const { tracks, toggleFavorite, revealTrackInFolder } = useLibraryStore();
-  const { openAddToPlayCardModal } = usePlayCardsStore();
-  const { settings, toggleTheme } = useSettingsStore();
+  const backdropArtworkUrl = useLibraryStore((s) =>
+    currentTrack
+      ? s.artworkThumbUrls[currentTrack.id] ?? s.artworkUrls[currentTrack.id]
+      : null
+  );
+  const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
+  const revealTrackInFolder = useLibraryStore((s) => s.revealTrackInFolder);
+  const liveTrack = useLibraryStore((s) =>
+    currentTrack ? s.tracks.find((t) => t.id === currentTrack.id) ?? currentTrack : null
+  );
+  const openAddToPlayCardModal = usePlayCardsStore((s) => s.openAddToPlayCardModal);
+  const settings = useSettingsStore((s) => s.settings);
+  const toggleTheme = useSettingsStore((s) => s.toggleTheme);
 
   const [queueMenu, setQueueMenu] = useState<(ContextMenuState & { queueIndex: number }) | null>(
     null
@@ -195,12 +214,20 @@ export const FullPlayer: React.FC = () => {
       lyricsDoc?.trackId === currentTrack.id &&
       lyricsDoc.noLyricsDetected
   );
+  const showWaveformFallback = Boolean(
+    currentTrack &&
+      !hasAnyLyrics &&
+      !isTranscribingLoaderActive &&
+      (isNoLyricsTrack ||
+        (!settings.autoTranscribeLyrics &&
+          (!isTauriRuntime() || lyricsDoc?.trackId === currentTrack.id)))
+  );
   const hasUnderArtworkLyrics = isSyncedLyrics
     ? Boolean((activeLyric.line && !activeLyric.line.isInstrumental) || activeLyric.nextLine)
     : unsyncedPreviewLines.length > 0;
   const hasUnderArtworkSlot =
     hasUnderArtworkLyrics ||
-    isNoLyricsTrack ||
+    showWaveformFallback ||
     (isTauriRuntime() && isTranscribingLoaderActive);
 
   useEffect(() => {
@@ -211,7 +238,7 @@ export const FullPlayer: React.FC = () => {
     if (
       currentTrack &&
       isTauriRuntime() &&
-      (isTranscribingLoaderActive || (isFullPlayerOpen && isNoLyricsTrack)) &&
+      (isTranscribingLoaderActive || (isFullPlayerOpen && showWaveformFallback)) &&
       waveformTrackId !== currentTrack.id
     ) {
       void loadWaveform(currentTrack.id);
@@ -220,7 +247,7 @@ export const FullPlayer: React.FC = () => {
     currentTrack,
     isFullPlayerOpen,
     isTranscribingLoaderActive,
-    isNoLyricsTrack,
+    showWaveformFallback,
     waveformTrackId,
     loadWaveform,
   ]);
@@ -250,10 +277,6 @@ export const FullPlayer: React.FC = () => {
     status.queueIndex,
     status.explicitQueueIndices
   );
-
-  const liveTrack = currentTrack
-    ? tracks.find((t) => t.id === currentTrack.id) ?? currentTrack
-    : null;
 
   useEffect(() => {
     if (tab !== 'lyrics' || activeLyric.lineIndex < 0) return;
@@ -340,43 +363,41 @@ export const FullPlayer: React.FC = () => {
   };
 
   const activeTrackForMenu = liveTrack ?? currentTrack;
+  if (!currentTrack) return null;
 
   return (
-    <>
-      <AnimatePresence>
-        {isFullPlayerOpen && currentTrack && (
-          <motion.div
-            key="full-player-shell"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            transition={{
-              duration: settings.reducedMotion ? 0 : 0.24,
-              ease: [0.22, 1, 0.36, 1],
-            }}
-            className="fixed inset-x-0 top-10 bottom-0 z-40 flex flex-col overflow-hidden"
+    <motion.div
+      key="full-player-shell"
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 20 }}
+      transition={{
+        duration: settings.reducedMotion ? 0 : 0.24,
+        ease: [0.22, 1, 0.36, 1],
+      }}
+      className="fixed inset-x-0 top-10 bottom-0 z-40 flex flex-col overflow-hidden"
+    >
+      <ContextMenu
+        onOpenChange={(open) => {
+          if (open) setQueueMenu(null);
+        }}
+      >
+        <ContextMenuTrigger asChild>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Full Player"
+            className="relative flex-1 bg-[var(--bg-base)] text-[var(--text-primary)] flex flex-col overflow-hidden"
           >
-            <ContextMenu
-              onOpenChange={(open) => {
-                if (open) setQueueMenu(null);
-              }}
-            >
-              <ContextMenuTrigger asChild>
-                <div
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Full Player"
-                  className="relative flex-1 bg-[var(--bg-base)] text-[var(--text-primary)] flex flex-col overflow-hidden"
-                >
-          {/* Subtle theme-aware artwork ambience with smooth track crossfades */}
-          <BlurredArtworkBackdrop
-            artworkUrl={artworkUrl}
-            hasArtwork={currentTrack.hasArtwork}
-            enabled={showAmbience}
-            targetOpacity={settings.theme === 'studio' ? 0.16 : 0.24}
-            blurClass="scale-115 blur-3xl saturate-150"
-            reducedMotion={settings.reducedMotion}
-          />
+    {/* Subtle theme-aware artwork ambience with smooth track crossfades */}
+    <BlurredArtworkBackdrop
+      artworkUrl={backdropArtworkUrl ?? artworkUrl}
+      hasArtwork={currentTrack.hasArtwork}
+      enabled={showAmbience}
+      targetOpacity={settings.theme === 'studio' ? 0.16 : 0.24}
+      blurClass="scale-115 blur-3xl saturate-150"
+      reducedMotion={settings.reducedMotion}
+    />
 
           {/* Header strip cleanly below persistent TitleBar (Search + Window + Theme remain accessible in TitleBar) */}
           <header className="relative z-10 h-12 shrink-0 px-6 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
@@ -474,7 +495,7 @@ export const FullPlayer: React.FC = () => {
                     reducedMotion={settings.reducedMotion}
                   />
                 </div>
-              ) : isNoLyricsTrack ? (
+              ) : showWaveformFallback ? (
                 <div className="w-full max-w-md px-3 py-1">
                   <AudioWaveformLoader
                     mode="playback"
@@ -484,7 +505,7 @@ export const FullPlayer: React.FC = () => {
                     durationMs={totalDurMs}
                     isPlaying={isPlaying}
                     onSeek={(ms) => void seek(ms)}
-                    statusLabel="No vocals • Waveform"
+                    statusLabel={isNoLyricsTrack ? 'No vocals • Waveform' : 'Waveform'}
                     compact
                     reducedMotion={settings.reducedMotion}
                   />
@@ -917,16 +938,18 @@ export const FullPlayer: React.FC = () => {
                     >
                       {currentTrack.lyrics}
                     </pre>
-                  ) : isNoLyricsTrack ? (
+                  ) : showWaveformFallback ? (
                     <div className="h-full flex flex-col">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)] text-[11px]">
                         <span className="px-2 py-0.5 rounded-full bg-[var(--bg-hover)] text-[var(--text-secondary)] font-medium">
-                          No Lyrics
+                          {isNoLyricsTrack ? 'No Lyrics' : 'Waveform'}
                         </span>
                         {isTauriRuntime() && (
                           <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[var(--text-muted)]">
                             <GlideSelect
-                              ariaLabel="Retry scan language"
+                              ariaLabel={
+                                isNoLyricsTrack ? 'Retry scan language' : 'Transcription language'
+                              }
                               size="xs"
                               align="right"
                               searchable
@@ -941,12 +964,16 @@ export const FullPlayer: React.FC = () => {
                             />
                             <button
                               type="button"
-                              onClick={() => void handleTranscribe(true)}
-                              title="Run a full lyric scan ignoring the fast check"
+                              onClick={() => void handleTranscribe(isNoLyricsTrack)}
+                              title={
+                                isNoLyricsTrack
+                                  ? 'Run a full lyric scan ignoring the fast check'
+                                  : 'Generate lyrics for this track'
+                              }
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--bg-hover)] hover:text-[var(--text-primary)] text-[var(--accent)] cursor-pointer"
                             >
                               <Mic className="w-3 h-3" />
-                              <span>Retry Full Scan</span>
+                              <span>{isNoLyricsTrack ? 'Retry Full Scan' : 'Get Lyrics'}</span>
                             </button>
                             <button
                               type="button"
@@ -968,7 +995,11 @@ export const FullPlayer: React.FC = () => {
                           durationMs={totalDurMs}
                           isPlaying={isPlaying}
                           onSeek={(ms) => void seek(ms)}
-                          statusLabel="No singing found — click waveform to jump"
+                          statusLabel={
+                            isNoLyricsTrack
+                              ? 'No singing found — click waveform to jump'
+                              : 'Click waveform to jump'
+                          }
                           reducedMotion={settings.reducedMotion}
                         />
                         {transcribeError && (
@@ -1187,10 +1218,7 @@ export const FullPlayer: React.FC = () => {
                 <ContextMenuShortcut>Esc</ContextMenuShortcut>
               </ContextMenuItem>
             </ContextMenuContent>
-            </ContextMenu>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </ContextMenu>
 
       <TrackContextMenu
         menu={queueMenu}
@@ -1211,6 +1239,6 @@ export const FullPlayer: React.FC = () => {
           if (queueMenu) void removeFromQueue(queueMenu.queueIndex);
         }}
       />
-    </>
+    </motion.div>
   );
 };

@@ -109,6 +109,7 @@ export const appCommands = {
   updateSettings: (settings: AppSettings) =>
     invokeTyped<AppSettings>('update_settings', { settings }),
   pickMusicFolders: () => invokeTyped<string[] | null>('pick_music_folders'),
+  resetAppProfile: () => invokeTyped<AppBootstrap>('reset_app_profile'),
 };
 
 export const songSpaceCommands = {

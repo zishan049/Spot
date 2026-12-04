@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { clsx } from 'clsx';
 import { resolveFormatLabel, type AudioProperties } from '../../types';
 
@@ -56,7 +56,7 @@ function formatSpecLabel(
  * Uses crisp monospace typography, a vertical tier indicator bar, and a recessed
  * right bay for numeric audio specs while preserving backward-compatible props.
  */
-export const AudioFormatBadge: React.FC<AudioFormatBadgeProps> = ({
+export const AudioFormatBadge: React.FC<AudioFormatBadgeProps> = memo(({
   audio,
   size = 'sm',
   variant = 'inline',
@@ -124,4 +124,6 @@ export const AudioFormatBadge: React.FC<AudioFormatBadgeProps> = ({
       )}
     </span>
   );
-};
+});
+
+AudioFormatBadge.displayName = 'AudioFormatBadge';

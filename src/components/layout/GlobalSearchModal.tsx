@@ -17,11 +17,11 @@ import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
-import { buildContextQueueFromTrack } from '../../utils/queue';
 import { TrackArtwork } from '../library/TrackArtwork';
 import { AudioFormatBadge } from '../badges/AudioFormatBadge';
 import { RubberSegment } from '../ui/RubberSegment';
 import { LatticeLoader } from '../ui/LatticeLoader';
+import { FavoriteHeartButton } from '../ui/FavoriteHeartButton';
 import type { TrackRow } from '../../types';
 
 type SearchScope = 'all' | 'tracks' | 'albums' | 'artists' | 'playcards';
@@ -370,6 +370,7 @@ export const GlobalSearchModal: React.FC = () => {
                         >
                           <TrackArtwork
                             trackId={alb.representativeTrackId}
+                            hasArtwork={alb.hasArtwork ?? true}
                             alt={alb.album}
                             sizeClass="w-9 h-9"
                           />
@@ -399,7 +400,7 @@ export const GlobalSearchModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            void playTrack(track, buildContextQueueFromTrack(results, track));
+                            void playTrack(track);
                             closeSearch();
                           }}
                           className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
@@ -420,10 +421,16 @@ export const GlobalSearchModal: React.FC = () => {
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           <AudioFormatBadge audio={track.audio} size="xs" />
+                          <FavoriteHeartButton
+                            trackId={track.id}
+                            title={track.title}
+                            isFavorite={track.isFavorite}
+                            size="sm"
+                          />
                           <button
                             type="button"
                             onClick={() => {
-                              void playTrack(track, buildContextQueueFromTrack(results, track));
+                              void playTrack(track);
                               closeSearch();
                             }}
                             title="Play track"

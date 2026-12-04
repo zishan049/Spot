@@ -84,6 +84,7 @@ export const BlurredArtworkBackdrop: React.FC<BlurredArtworkBackdropProps> = ({
                 src={backUrl}
                 alt=""
                 decoding="async"
+                style={{ transform: 'translateZ(0)' }}
                 className={`absolute inset-0 w-full h-full object-cover ${blurClass}`.trim()}
               />
             )}
@@ -98,6 +99,7 @@ export const BlurredArtworkBackdrop: React.FC<BlurredArtworkBackdropProps> = ({
                 onError={() => handleFrontLoaded(frontUrl)}
                 style={{
                   opacity: frontReady ? 1 : 0,
+                  transform: 'translateZ(0)',
                   transition: `opacity ${fadeMs}ms cubic-bezier(0.22, 1, 0.36, 1)`,
                 }}
                 className={`absolute inset-0 w-full h-full object-cover will-change-opacity ${blurClass}`.trim()}

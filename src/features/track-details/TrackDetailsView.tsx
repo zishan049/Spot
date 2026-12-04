@@ -44,6 +44,7 @@ export const TrackDetailsView: React.FC = () => {
           hasArtwork={track.hasArtwork}
           alt={track.album}
           sizeClass="w-40 h-40 rounded-[var(--radius-lg)]"
+          dataMorphTarget={track.id}
         />
         <div className="flex-1 min-w-[220px] space-y-3">
           <h2 className="font-display text-2xl font-bold">{track.title}</h2>

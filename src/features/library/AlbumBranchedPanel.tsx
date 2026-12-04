@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Disc3, MoreHorizontal, Pause, Play, User, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { BranchedMenu, type BranchedMenuItem } from '../../components/ui/BranchedMenu';
+import { FavoriteHeartButton } from '../../components/ui/FavoriteHeartButton';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
 import type { TrackRow } from '../../types';
 
@@ -17,6 +18,7 @@ interface CollectionBranchedPanelProps {
   isPlaying: boolean;
   onPlayCollection: (tracks: TrackRow[]) => void;
   onPlayOrToggleTrack: (track: TrackRow) => void;
+  onToggleFavorite?: (trackId: string) => void;
   onOpenCollectionRadialMenu: (e: React.MouseEvent) => void;
   onOpenTrackRadialMenu: (e: React.MouseEvent, track: TrackRow) => void;
   onHoldTrackStart: (e: React.PointerEvent, track: TrackRow) => void;
@@ -47,6 +49,7 @@ export const CollectionBranchedPanel: React.FC<CollectionBranchedPanelProps> = (
   isPlaying,
   onPlayCollection,
   onPlayOrToggleTrack,
+  onToggleFavorite,
   onOpenCollectionRadialMenu,
   onOpenTrackRadialMenu,
   onHoldTrackStart,
@@ -108,7 +111,12 @@ export const CollectionBranchedPanel: React.FC<CollectionBranchedPanelProps> = (
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3.5 min-w-0">
-          <TrackArtwork trackId={representativeTrackId} alt={title} sizeClass="w-14 h-14" />
+          <TrackArtwork
+            trackId={representativeTrackId}
+            hasArtwork={tracks.some((t) => t.hasArtwork)}
+            alt={title}
+            sizeClass="w-14 h-14"
+          />
           <div className="min-w-0">
             <h3 className="font-display text-lg font-bold truncate">{title}</h3>
             <p className="text-xs text-[var(--text-secondary)] truncate">{subtitle}</p>
@@ -183,18 +191,27 @@ export const CollectionBranchedPanel: React.FC<CollectionBranchedPanelProps> = (
             const track = trackMap.get(kid.value);
             if (!track) return null;
             return (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenTrackRadialMenu(e, track);
-                }}
-                aria-label={`Circular actions menu for ${track.title}`}
-                title="Track actions (Circular Menu)"
-                className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-              >
-                <MoreHorizontal className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <FavoriteHeartButton
+                  trackId={track.id}
+                  title={track.title}
+                  isFavorite={track.isFavorite}
+                  onToggle={onToggleFavorite}
+                  size="sm"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenTrackRadialMenu(e, track);
+                  }}
+                  aria-label={`Circular actions menu for ${track.title}`}
+                  title="Track actions (Circular Menu)"
+                  className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                >
+                  <MoreHorizontal className="w-3.5 h-3.5" />
+                </button>
+              </div>
             );
           }}
         />

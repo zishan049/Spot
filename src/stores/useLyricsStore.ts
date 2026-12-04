@@ -50,6 +50,7 @@ interface LyricsStoreState {
   cancelBatchTranscribe: () => Promise<void>;
   setOffset: (trackId: string, offsetMs: number) => Promise<void>;
   rescanTrack: (trackId: string) => Promise<void>;
+  resetStore: () => void;
 }
 
 export const useLyricsStore = create<LyricsStoreState>((set, get) => ({
@@ -404,4 +405,23 @@ export const useLyricsStore = create<LyricsStoreState>((set, get) => ({
       set({ lyricsDoc: doc, selectedLyricIndex: doc.activeIndex ?? 0 });
     }
   },
+
+  resetStore: () =>
+    set({
+      activeTrackId: null,
+      lyricsDoc: null,
+      selectedLyricIndex: 0,
+      waveformTrackId: null,
+      waveformPeaks: [],
+      transcriberStatus: null,
+      isPreparingModel: false,
+      downloadingModelId: null,
+      isTranscribing: false,
+      transcribeProgress: null,
+      transcribeError: null,
+      isBatchTranscribing: false,
+      batchProgress: null,
+      batchError: null,
+      attemptedAutoTracks: {},
+    }),
 }));

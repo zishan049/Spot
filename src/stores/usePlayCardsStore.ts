@@ -37,7 +37,9 @@ interface PlayCardsState {
   reorderTrack: (playcardId: string, fromPos: number, toPos: number) => Promise<void>;
   openAddToPlayCardModal: (trackIds: string[]) => void;
   closeAddToPlayCardModal: () => void;
+  syncTrackFavorite: (trackId: string, isFavorite: boolean) => void;
   clearError: () => void;
+  resetStore: () => void;
 }
 
 export const usePlayCardsStore = create<PlayCardsState>((set, get) => ({
@@ -191,5 +193,20 @@ export const usePlayCardsStore = create<PlayCardsState>((set, get) => ({
 
   openAddToPlayCardModal: (trackIds) => set({ addModalTrackIds: trackIds }),
   closeAddToPlayCardModal: () => set({ addModalTrackIds: null }),
+  syncTrackFavorite: (trackId, isFavorite) =>
+    set((s) => ({
+      selectedTracks: s.selectedTracks.map((t) =>
+        t.id === trackId ? { ...t, isFavorite } : t
+      ),
+    })),
   clearError: () => set({ error: null }),
+  resetStore: () =>
+    set({
+      playcards: [],
+      selectedId: null,
+      selectedTracks: [],
+      isLoading: false,
+      error: null,
+      addModalTrackIds: null,
+    }),
 }));

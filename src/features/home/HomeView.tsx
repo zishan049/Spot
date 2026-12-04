@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Disc3, FolderOpen, Heart, Info, Library, ListPlus, Play, Search } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
@@ -6,13 +6,74 @@ import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
-import { buildContextQueueFromTrack } from '../../utils/queue';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
 import { AudioFormatBadge } from '../../components/badges/AudioFormatBadge';
 import { SpotLogo } from '../../components/ui/SpotLogo';
 import { CountUp } from '../../components/ui/CountUp';
 import { RadialCommandRing } from '../../components/ui/RadialCommandRing';
+import { FavoriteHeartButton } from '../../components/ui/FavoriteHeartButton';
 import type { TrackRow } from '../../types';
+
+interface HomeTrackCardProps {
+  track: TrackRow;
+  accessory: React.ReactNode;
+  onPlay: (track: TrackRow) => void;
+  onToggleFavorite: (trackId: string) => void;
+  onPointerDown: (e: React.PointerEvent, track: TrackRow) => void;
+  onPointerMove: (e: React.PointerEvent) => void;
+  onPointerUp: () => void;
+  onPointerCancel: () => void;
+  onContextMenu: (e: React.MouseEvent, track: TrackRow) => void;
+}
+
+const HomeTrackCard: React.FC<HomeTrackCardProps> = ({
+  track,
+  accessory,
+  onPlay,
+  onToggleFavorite,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  onContextMenu,
+}) => (
+  <div
+    onPointerDown={(e) => onPointerDown(e, track)}
+    onPointerMove={onPointerMove}
+    onPointerUp={onPointerUp}
+    onPointerCancel={onPointerCancel}
+    onContextMenu={(e) => onContextMenu(e, track)}
+    className="w-full group glass-surface glass-surface-interactive rounded-[var(--radius-md)] flex items-center gap-2 p-2.5 text-left"
+  >
+    <button
+      type="button"
+      onClick={() => onPlay(track)}
+      className="min-w-0 flex-1 flex items-center gap-3 text-left cursor-pointer"
+    >
+      <TrackArtwork
+        trackId={track.id}
+        hasArtwork={track.hasArtwork}
+        alt={track.album}
+        sizeClass="w-12 h-12"
+        dataMorphSource={track.id}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-semibold truncate">{track.title}</div>
+        <div className="text-xs text-[var(--text-secondary)] truncate">{track.artist}</div>
+      </div>
+    </button>
+    <div className="flex items-center gap-1 shrink-0">
+      <FavoriteHeartButton
+        trackId={track.id}
+        title={track.title}
+        isFavorite={track.isFavorite}
+        onToggle={onToggleFavorite}
+        size="xs"
+      />
+      {accessory}
+    </div>
+  </div>
+);
 
 export const HomeView: React.FC = () => {
   const navigate = useAppStore((s) => s.navigate);
@@ -36,8 +97,49 @@ export const HomeView: React.FC = () => {
   const addToQueue = usePlaybackStore((s) => s.addToQueue);
 
   const greetingName = profileName?.trim();
+  const [radialTarget, setRadialTarget] = useState<{
+    track: TrackRow;
+    x: number;
+    y: number;
+  } | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const holdStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  const recentPlayedTracks = React.useMemo(() => {
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    holdStartRef.current = null;
+  }, []);
+
+  useEffect(() => clearHoldTimer, [clearHoldTimer]);
+
+  const startHold = useCallback(
+    (e: React.PointerEvent, track: TrackRow) => {
+      if (e.button !== 0) return;
+      clearHoldTimer();
+      const pt = { x: e.clientX, y: e.clientY };
+      holdStartRef.current = pt;
+      holdTimerRef.current = window.setTimeout(() => {
+        holdTimerRef.current = null;
+        setRadialTarget({ track, x: pt.x, y: pt.y });
+      }, 260);
+    },
+    [clearHoldTimer]
+  );
+
+  const moveHold = useCallback(
+    (e: React.PointerEvent) => {
+      if (!holdStartRef.current) return;
+      if (Math.hypot(e.clientX - holdStartRef.current.x, e.clientY - holdStartRef.current.y) > 8) {
+        clearHoldTimer();
+      }
+    },
+    [clearHoldTimer]
+  );
+
+  const recentPlayedTracks = useMemo(() => {
     const seen = new Set<string>();
     const out = [];
     for (const item of history) {
@@ -50,31 +152,31 @@ export const HomeView: React.FC = () => {
     return out;
   }, [history]);
 
-  const handleRadialAction = (track: TrackRow, actionId: string, contextList?: TrackRow[]) => {
-    switch (actionId) {
-      case 'play':
-        void playTrack(
-          track,
-          contextList ? buildContextQueueFromTrack(contextList, track) : undefined
-        );
-        break;
-      case 'next':
-        void addToQueue(track, true);
-        break;
-      case 'queue':
-        void addToQueue(track, false);
-        break;
-      case 'fav':
-        void toggleFavorite(track.id);
-        break;
-      case 'playcard':
-        openAddToPlayCardModal([track.id]);
-        break;
-      case 'details':
-        openTrackDetails(track.id);
-        break;
-    }
-  };
+  const handleRadialAction = useCallback(
+    (track: TrackRow, actionId: string) => {
+      switch (actionId) {
+        case 'play':
+          void playTrack(track);
+          break;
+        case 'next':
+          void addToQueue(track, true);
+          break;
+        case 'queue':
+          void addToQueue(track, false);
+          break;
+        case 'fav':
+          void toggleFavorite(track.id);
+          break;
+        case 'playcard':
+          openAddToPlayCardModal([track.id]);
+          break;
+        case 'details':
+          openTrackDetails(track.id);
+          break;
+      }
+    },
+    [addToQueue, openAddToPlayCardModal, openTrackDetails, playTrack, toggleFavorite]
+  );
 
   const holdGlassSettle = !reducedMotion && splashRevealStage === 'holding';
   const getSectionSettleProps = (staggerIndex: number) => ({
@@ -172,45 +274,28 @@ export const HomeView: React.FC = () => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {recentPlayedTracks.map((track) => (
-                  <RadialCommandRing
+                  <HomeTrackCard
                     key={track.id}
-                    openOn="hold"
-                    onSelect={(actionId) =>
-                      handleRadialAction(track, actionId, recentPlayedTracks)
+                    track={track}
+                    onPlay={(t) => void playTrack(t)}
+                    onToggleFavorite={(id) => void toggleFavorite(id)}
+                    onPointerDown={startHold}
+                    onPointerMove={moveHold}
+                    onPointerUp={clearHoldTimer}
+                    onPointerCancel={clearHoldTimer}
+                    onContextMenu={(e, t) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRadialTarget({
+                        track: t,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
+                    }}
+                    accessory={
+                      <Play className="w-4 h-4 text-[var(--accent)] opacity-0 group-hover:opacity-100 shrink-0 transition-opacity pointer-events-none" />
                     }
-                    items={[
-                      { id: 'play', label: 'Play Now', icon: <Play /> },
-                      { id: 'next', label: 'Play Next', icon: <ListPlus /> },
-                      { id: 'fav', label: track.isFavorite ? 'Unfavorite' : 'Favorite', icon: <Heart /> },
-                      { id: 'playcard', label: 'PlayCard', icon: <Disc3 /> },
-                      { id: 'details', label: 'Details', icon: <Info /> },
-                    ]}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void playTrack(
-                          track,
-                          buildContextQueueFromTrack(recentPlayedTracks, track)
-                        )
-                      }
-                      className="w-full group glass-card glass-card-interactive rounded-[var(--radius-md)] flex items-center gap-3 p-2.5 text-left cursor-pointer"
-                    >
-                      <TrackArtwork
-                        trackId={track.id}
-                        hasArtwork={track.hasArtwork}
-                        alt={track.album}
-                        sizeClass="w-12 h-12"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold truncate">{track.title}</div>
-                        <div className="text-xs text-[var(--text-secondary)] truncate">
-                          {track.artist}
-                        </div>
-                      </div>
-                      <Play className="w-4 h-4 text-[var(--accent)] opacity-0 group-hover:opacity-100 shrink-0 transition-opacity" />
-                    </button>
-                  </RadialCommandRing>
+                  />
                 ))}
               </div>
             </motion.section>
@@ -230,45 +315,26 @@ export const HomeView: React.FC = () => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {recentlyAdded.slice(0, 9).map((track) => (
-                  <RadialCommandRing
+                  <HomeTrackCard
                     key={track.id}
-                    openOn="hold"
-                    onSelect={(actionId) =>
-                      handleRadialAction(track, actionId, recentlyAdded)
-                    }
-                    items={[
-                      { id: 'play', label: 'Play Now', icon: <Play /> },
-                      { id: 'next', label: 'Play Next', icon: <ListPlus /> },
-                      { id: 'fav', label: track.isFavorite ? 'Unfavorite' : 'Favorite', icon: <Heart /> },
-                      { id: 'playcard', label: 'PlayCard', icon: <Disc3 /> },
-                      { id: 'details', label: 'Details', icon: <Info /> },
-                    ]}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void playTrack(
-                          track,
-                          buildContextQueueFromTrack(recentlyAdded, track)
-                        )
-                      }
-                      className="w-full group glass-card glass-card-interactive rounded-[var(--radius-md)] flex items-center gap-3 p-2.5 text-left cursor-pointer"
-                    >
-                      <TrackArtwork
-                        trackId={track.id}
-                        hasArtwork={track.hasArtwork}
-                        alt={track.album}
-                        sizeClass="w-12 h-12"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold truncate">{track.title}</div>
-                        <div className="text-xs text-[var(--text-secondary)] truncate">
-                          {track.artist}
-                        </div>
-                      </div>
-                      <AudioFormatBadge audio={track.audio} size="xs" />
-                    </button>
-                  </RadialCommandRing>
+                    track={track}
+                    onPlay={(t) => void playTrack(t)}
+                    onToggleFavorite={(id) => void toggleFavorite(id)}
+                    onPointerDown={startHold}
+                    onPointerMove={moveHold}
+                    onPointerUp={clearHoldTimer}
+                    onPointerCancel={clearHoldTimer}
+                    onContextMenu={(e, t) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRadialTarget({
+                        track: t,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
+                    }}
+                    accessory={<AudioFormatBadge audio={track.audio} size="xs" />}
+                  />
                 ))}
               </div>
             </motion.section>
@@ -295,7 +361,7 @@ export const HomeView: React.FC = () => {
                       void selectPlayCard(pc.id);
                       navigate('playcards');
                     }}
-                    className="glass-card glass-card-interactive p-4 text-left cursor-pointer"
+                    className="glass-surface glass-surface-interactive p-4 text-left cursor-pointer"
                   >
                     <div className="text-sm font-bold truncate">{pc.name}</div>
                     <div className="text-xs text-[var(--text-secondary)] mt-1">
@@ -318,10 +384,11 @@ export const HomeView: React.FC = () => {
                     key={`${album.album}-${album.representativeTrackId}`}
                     type="button"
                     onClick={() => openLibraryBranch('albums')}
-                    className="glass-card glass-card-interactive p-3 text-left space-y-2.5 cursor-pointer"
+                    className="glass-surface glass-surface-interactive p-3 text-left space-y-2.5 cursor-pointer"
                   >
                     <TrackArtwork
                       trackId={album.representativeTrackId}
+                      hasArtwork={album.hasArtwork ?? true}
                       alt={album.album}
                       sizeClass="w-full aspect-square"
                     />
@@ -348,7 +415,7 @@ export const HomeView: React.FC = () => {
                     key={artist.artist}
                     type="button"
                     onClick={() => openLibraryBranch('artists')}
-                    className="glass-btn px-3.5 py-2 rounded-[var(--radius-pill)] text-xs font-medium cursor-pointer"
+                    className="glass-chip px-3.5 py-2 rounded-[var(--radius-pill)] text-xs font-medium cursor-pointer"
                   >
                     {artist.artist}{' '}
                     <span className="text-[var(--text-muted)]">({artist.trackCount})</span>
@@ -358,6 +425,32 @@ export const HomeView: React.FC = () => {
             </motion.section>
           )}
         </>
+      )}
+
+      {radialTarget && (
+        <RadialCommandRing
+          open={true}
+          anchor={{ x: radialTarget.x, y: radialTarget.y }}
+          onOpenChange={(open) => {
+            if (!open) setRadialTarget(null);
+          }}
+          onSelect={(actionId) => {
+            const { track } = radialTarget;
+            setRadialTarget(null);
+            handleRadialAction(track, actionId);
+          }}
+          items={[
+            { id: 'play', label: 'Play Now', icon: <Play /> },
+            { id: 'next', label: 'Play Next', icon: <ListPlus /> },
+            {
+              id: 'fav',
+              label: radialTarget.track.isFavorite ? 'Unfavorite' : 'Favorite',
+              icon: <Heart />,
+            },
+            { id: 'playcard', label: 'PlayCard', icon: <Disc3 /> },
+            { id: 'details', label: 'Details', icon: <Info /> },
+          ]}
+        />
       )}
     </div>
   );

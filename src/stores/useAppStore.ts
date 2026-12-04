@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { appCommands, isTauriRuntime } from '../services/ipc';
 import { useSettingsStore } from './useSettingsStore';
+import { getRouteDirection, runViewTransition } from '../utils/viewTransitions';
 import {
   toSpotError,
   type AppSettings,
@@ -95,6 +96,7 @@ interface AppState {
   isFullPlayerOpen: boolean;
   fullPlayerTab: FullPlayerTab;
   isSearchOpen: boolean;
+  isInspectMorphing: boolean;
   miniPlayerOverride: MiniPlayerOverride;
   splashRevealStage: SplashRevealStage;
   isInitializing: boolean;
@@ -125,6 +127,7 @@ interface AppState {
   setFullPlayerTab: (tab: FullPlayerTab) => void;
   hydrateFromSettings: (settings: AppSettings) => void;
   bootstrap: () => Promise<void>;
+  resetToOnboarding: (stats: LibraryStats, health: SystemHealth | null) => void;
 }
 
 const EMPTY_STATS: LibraryStats = {
@@ -151,6 +154,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   isFullPlayerOpen: false,
   fullPlayerTab: 'queue',
   isSearchOpen: false,
+  isInspectMorphing: false,
   miniPlayerOverride: 'auto',
   splashRevealStage: isTauriRuntime() ? 'holding' : 'settled',
   isInitializing: false,
@@ -159,34 +163,100 @@ export const useAppStore = create<AppState>((set, get) => ({
   bootstrapError: null,
 
   navigate: (route) => {
-    set({ route, isFullPlayerOpen: false });
+    const prevRoute = get().route;
+    const wasFullPlayerOpen = get().isFullPlayerOpen;
+    if (prevRoute === route && !wasFullPlayerOpen) return;
+
+    const direction = getRouteDirection(prevRoute, route);
+    runViewTransition(
+      ['route-switch', direction],
+      () => {
+        set({ route, isFullPlayerOpen: false });
+      },
+      {
+        morphTrackId:
+          route === 'track-details' ? (get().selectedTrackId ?? undefined) : undefined,
+        targetRoute: route,
+      }
+    );
+
     if (route !== 'track-details') {
       persistUiPref({ activeRoute: route });
     }
   },
 
   setLibraryTab: (libraryTab) => {
-    set({ libraryTab });
+    if (get().libraryTab === libraryTab) return;
+    if (get().route === 'library') {
+      runViewTransition(
+        ['subtab'],
+        () => {
+          set({ libraryTab });
+        },
+        { targetRoute: 'library' }
+      );
+    } else {
+      set({ libraryTab });
+    }
     persistUiPref({ defaultLibraryView: libraryTab });
   },
 
   openLibraryBranch: (libraryTab) => {
-    set({
-      route: 'library',
-      libraryTab,
-      isFullPlayerOpen: false,
-    });
+    const prevRoute = get().route;
+    const prevTab = get().libraryTab;
+    const wasFullPlayerOpen = get().isFullPlayerOpen;
+
+    if (prevRoute !== 'library') {
+      const direction = getRouteDirection(prevRoute, 'library');
+      runViewTransition(
+        ['route-switch', direction],
+        () => {
+          set({
+            route: 'library',
+            libraryTab,
+            isFullPlayerOpen: false,
+          });
+        },
+        { targetRoute: 'library' }
+      );
+    } else if (prevTab !== libraryTab) {
+      runViewTransition(
+        ['subtab'],
+        () => {
+          set({ libraryTab, isFullPlayerOpen: false });
+        },
+        { targetRoute: 'library' }
+      );
+    } else if (wasFullPlayerOpen) {
+      set({ isFullPlayerOpen: false });
+    }
+
     persistUiPref({ activeRoute: 'library', defaultLibraryView: libraryTab });
   },
 
   setSettingsBranch: (settingsBranch) => set({ settingsBranch }),
 
   openSettingsBranch: (settingsBranch) => {
-    set({
-      route: 'settings',
-      settingsBranch,
-      isFullPlayerOpen: false,
-    });
+    const prevRoute = get().route;
+    if (prevRoute !== 'settings') {
+      const direction = getRouteDirection(prevRoute, 'settings');
+      runViewTransition(
+        ['route-switch', direction],
+        () => {
+          set({
+            route: 'settings',
+            settingsBranch,
+            isFullPlayerOpen: false,
+          });
+        },
+        { targetRoute: 'settings' }
+      );
+    } else {
+      set({
+        settingsBranch,
+        isFullPlayerOpen: false,
+      });
+    }
     persistUiPref({ activeRoute: 'settings' });
   },
 
@@ -213,22 +283,51 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSplashRevealStage: (splashRevealStage) => set({ splashRevealStage }),
 
   openTrackDetails: (trackId) => {
-    set({
-      selectedTrackId: trackId,
-      rightPanel: 'track-details',
-    });
+    const wasClosed = get().rightPanel === 'closed';
+    const types = wasClosed ? ['drawer-open', 'inspect-track'] : ['inspect-track'];
+    runViewTransition(
+      types,
+      () => {
+        set({
+          selectedTrackId: trackId,
+          rightPanel: 'track-details',
+          isInspectMorphing: true,
+        });
+      },
+      {
+        morphTrackId: trackId,
+        drawerAction: wasClosed ? 'open' : undefined,
+        onFinish: () => {
+          if (get().isInspectMorphing) {
+            set({ isInspectMorphing: false });
+          }
+        },
+      }
+    );
     persistUiPref({ rightPanel: 'track-details' });
   },
 
   setRightPanel: (mode) => {
-    set({ rightPanel: mode });
+    const prevMode = get().rightPanel;
+    if (prevMode === mode) return;
+    if (prevMode === 'closed' || mode === 'closed') {
+      const isOpening = mode !== 'closed';
+      runViewTransition(
+        [isOpening ? 'drawer-open' : 'drawer-close'],
+        () => {
+          set({ rightPanel: mode });
+        },
+        { drawerAction: isOpening ? 'open' : 'close' }
+      );
+    } else {
+      set({ rightPanel: mode });
+    }
     persistUiPref({ rightPanel: mode });
   },
 
   toggleRightPanel: (mode) => {
     const nextMode = get().rightPanel === mode ? 'closed' : mode;
-    set({ rightPanel: nextMode });
-    persistUiPref({ rightPanel: nextMode });
+    get().setRightPanel(nextMode);
   },
 
   setSidebarWidth: (width) => {
@@ -308,7 +407,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         isInitializing: false,
         health: {
-          appVersion: '0.1.3-preview',
+          appVersion: '0.1.4-preview',
           schemaVersion: 3,
           dataDir: 'Browser preview',
           dbDir: 'Browser preview',
@@ -338,4 +437,26 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
     }
   },
+
+  resetToOnboarding: (stats, health) =>
+    set({
+      route: 'home',
+      libraryTab: 'tracks',
+      settingsBranch: 'appearance',
+      rightPanel: 'closed',
+      sidebarWidth: 236,
+      sidebarCollapsed: false,
+      rightPanelWidth: RIGHT_PANEL_DEFAULT_WIDTH,
+      selectedTrackId: null,
+      selectedPlayCardId: null,
+      isFullPlayerOpen: false,
+      fullPlayerTab: 'queue',
+      isSearchOpen: false,
+      isInspectMorphing: false,
+      miniPlayerOverride: 'auto',
+      isInitializing: false,
+      stats,
+      health,
+      bootstrapError: null,
+    }),
 }));

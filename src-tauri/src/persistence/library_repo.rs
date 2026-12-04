@@ -33,6 +33,7 @@ pub struct AlbumSummary {
     pub total_duration_ms: i64,
     pub artwork_hash: Option<String>,
     pub representative_track_id: String,
+    pub has_artwork: bool,
     pub year: Option<u32>,
 }
 
@@ -43,6 +44,7 @@ pub struct ArtistSummary {
     pub track_count: i64,
     pub album_count: i64,
     pub representative_track_id: String,
+    pub has_artwork: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -278,6 +280,18 @@ impl Database {
         rows.collect::<Result<Vec<_>, _>>().map_err(SpotError::db)
     }
 
+    /// Lightweight pure-SQL query for background folder watching (avoids disk I/O while holding DB lock).
+    pub fn list_watched_source_paths(&self) -> Result<Vec<(String, String)>, SpotError> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT id, path FROM library_sources WHERE watch_enabled != 0;")
+            .map_err(SpotError::db)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(SpotError::db)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(SpotError::db)
+    }
+
     /// Removes a Song Space source from Spot's index without deleting any physical files.
     pub fn remove_library_source(&mut self, source_id: &str) -> Result<(), SpotError> {
         let tx = self.conn_mut().transaction().map_err(SpotError::db)?;
@@ -495,6 +509,12 @@ impl Database {
                     is_lossless = excluded.is_lossless,
                     file_size_bytes = excluded.file_size_bytes,
                     has_artwork = excluded.has_artwork,
+                    artwork_hash = CASE
+                        WHEN excluded.has_artwork = 0 THEN NULL
+                        WHEN tracks.file_size_bytes != excluded.file_size_bytes
+                          OR COALESCE(tracks.date_modified, '') != COALESCE(excluded.date_modified, '') THEN NULL
+                        ELSE tracks.artwork_hash
+                    END,
                     date_modified = excluded.date_modified,
                     last_indexed = datetime('now');",
                 params![
@@ -788,7 +808,8 @@ impl Database {
                     COUNT(*) AS track_count,
                     COALESCE(SUM(t.duration_ms), 0) AS total_duration_ms,
                     MAX(t.artwork_hash) AS artwork_hash,
-                    MIN(t.id) AS rep_id,
+                    COALESCE(MAX(CASE WHEN t.has_artwork = 1 THEN t.id END), MIN(t.id)) AS rep_id,
+                    MAX(t.has_artwork) != 0 AS has_artwork,
                     MAX(t.year) AS year
                  FROM tracks t
                  GROUP BY t.album
@@ -804,7 +825,8 @@ impl Database {
                     total_duration_ms: r.get(3)?,
                     artwork_hash: r.get(4)?,
                     representative_track_id: r.get(5)?,
-                    year: r.get(6)?,
+                    has_artwork: r.get::<_, i64>(6)? != 0,
+                    year: r.get(7)?,
                 })
             })
             .map_err(SpotError::db)?;
@@ -819,7 +841,8 @@ impl Database {
                     t.artist,
                     COUNT(*) AS track_count,
                     COUNT(DISTINCT t.album) AS album_count,
-                    MIN(t.id) AS rep_id
+                    COALESCE(MAX(CASE WHEN t.has_artwork = 1 THEN t.id END), MIN(t.id)) AS rep_id,
+                    MAX(t.has_artwork) != 0 AS has_artwork
                  FROM tracks t
                  GROUP BY t.artist
                  ORDER BY t.artist COLLATE NOCASE ASC;",
@@ -832,6 +855,7 @@ impl Database {
                     track_count: r.get(1)?,
                     album_count: r.get(2)?,
                     representative_track_id: r.get(3)?,
+                    has_artwork: r.get::<_, i64>(4)? != 0,
                 })
             })
             .map_err(SpotError::db)?;
@@ -1007,6 +1031,51 @@ mod tests {
         let after_moved = db.get_track_by_id(&orig_id).unwrap().unwrap();
         assert_eq!(after_moved.availability, TrackAvailability::Available);
         assert!(after_moved.path.ends_with("Song.wav"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rescan_preserves_artwork_hash_for_unchanged_tracks_and_resets_when_file_changes() {
+        let root = make_temp_dir("artwork_hash_rescan");
+        let wav_path = root.join("Track.wav");
+        write_wav(&wav_path);
+
+        let mut db = Database::open_in_memory().unwrap();
+        let src = db.add_library_source(&root).unwrap();
+        let scanner = LibraryScanner::new();
+
+        let out1 = scanner.scan_sources(&[(src.id.clone(), root.clone())], &HashMap::new(), |_| {});
+        db.apply_scan_outcome("job1", &[src.id.clone()], &out1).unwrap();
+
+        let track = db.query_tracks(&TrackQueryFilter {
+            sort_by: None, order: None, availability: None, source_id: None,
+            format: None, favorites_only: None, limit: None, offset: None,
+        }).unwrap().into_iter().next().unwrap();
+
+        db.set_track_artwork_hash(&track.id, "abc123").unwrap();
+        assert_eq!(
+            db.get_track_by_id(&track.id).unwrap().unwrap().artwork_hash.as_deref(),
+            Some("abc123")
+        );
+
+        // Unchanged file rescan skips extraction and preserves artwork_hash
+        let sigs = db.load_existing_location_sigs(&[src.id.clone()]).unwrap();
+        let out2 = scanner.scan_sources(&[(src.id.clone(), root.clone())], &sigs, |_| {});
+        assert_eq!(out2.skipped_unchanged, 1);
+        db.apply_scan_outcome("job2", &[src.id.clone()], &out2).unwrap();
+        assert_eq!(
+            db.get_track_by_id(&track.id).unwrap().unwrap().artwork_hash.as_deref(),
+            Some("abc123")
+        );
+
+        // Modified file size/mtime triggers re-extraction and clears stale artwork_hash
+        let mut bytes = fs::read(&wav_path).unwrap();
+        bytes.extend_from_slice(&[0u8; 64]);
+        let mut out_modified = scanner.scan_sources(&[(src.id.clone(), root.clone())], &HashMap::new(), |_| {});
+        out_modified.extracted[0].metadata.file_size_bytes = bytes.len() as u64;
+        db.apply_scan_outcome("job3", &[src.id.clone()], &out_modified).unwrap();
+        assert_eq!(db.get_track_by_id(&track.id).unwrap().unwrap().artwork_hash, None);
 
         let _ = fs::remove_dir_all(&root);
     }

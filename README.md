@@ -10,7 +10,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.3-1ED760?style=flat-square&labelColor=111111" alt="Version 0.1.3" />
+    <img src="https://img.shields.io/badge/version-0.1.4-1ED760?style=flat-square&labelColor=111111" alt="Version 0.1.4" />
     <img src="https://img.shields.io/badge/tauri-2.2-24C8DB?style=flat-square&labelColor=111111" alt="Tauri 2" />
     <img src="https://img.shields.io/badge/rust-symphonia%20%2B%20cpal-F74C00?style=flat-square&labelColor=111111" alt="Rust Audio Core" />
     <img src="https://img.shields.io/badge/react-19%20%2B%20typescript-61DAFB?style=flat-square&labelColor=111111" alt="React 19 + TypeScript" />

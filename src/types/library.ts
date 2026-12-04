@@ -71,6 +71,7 @@ export interface AlbumSummary {
   totalDurationMs: number;
   artworkHash?: string | null;
   representativeTrackId: string;
+  hasArtwork?: boolean;
   year?: number | null;
 }
 
@@ -79,6 +80,7 @@ export interface ArtistSummary {
   trackCount: number;
   albumCount: number;
   representativeTrackId: string;
+  hasArtwork?: boolean;
 }
 
 export interface TrackQueryFilter {

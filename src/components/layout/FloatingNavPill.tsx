@@ -17,14 +17,16 @@ type DensityTier = 'wide' | 'compact' | 'minimal';
  * - minimal (< 720px): Individual crisp circular glass icon pills with tooltips & active ring glow.
  */
 export const FloatingNavPill: React.FC = () => {
-  const { route, navigate, stats } = useAppStore();
-  const tracks = useLibraryStore((s) => s.tracks);
+  const route = useAppStore((s) => s.route);
+  const navigate = useAppStore((s) => s.navigate);
+  const statsTrackCount = useAppStore((s) => s.stats.trackCount);
+  const tracksCount = useLibraryStore((s) => s.tracks.length);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [tier, setTier] = useState<DensityTier>('wide');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const totalCount = tracks.length || stats.trackCount;
+  const totalCount = tracksCount || statsTrackCount;
 
   useEffect(() => {
     const evaluate = (w: number) => {
@@ -63,7 +65,7 @@ export const FloatingNavPill: React.FC = () => {
         aria-label={item.label}
         title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
         className={clsx(
-          'relative inline-flex items-center gap-1.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer transition-all duration-200 active:scale-[0.96]',
+          'relative inline-flex items-center gap-1.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 active:scale-[0.96]',
           showLabel ? 'px-3 py-1.5' : 'p-2',
           individual && 'glass-pill',
           active

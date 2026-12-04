@@ -74,46 +74,61 @@ pub fn get_recently_added(
 }
 
 #[tauri::command]
-pub fn get_track_artwork_path(
+pub async fn get_track_artwork_path(
     state: State<'_, AppState>,
     track_id: String,
 ) -> Result<Option<String>, SpotError> {
-    let (track_path, artwork_hash) = {
-        let db = state.db.lock();
-        let track = db.get_track_by_id(&track_id)?.ok_or_else(|| {
-            SpotError::not_found(
-                "Track not found.",
-                "Could not locate track for artwork lookup.",
-                "Refresh your library view.",
-            )
-        })?;
-        (track.path, track.artwork_hash)
-    };
+    let db_arc = state.db.clone();
+    let artwork_dir = state.artwork_dir.clone();
 
-    if let Some(ref hash) = artwork_hash {
-        if let Some(cached) = resolve_cached_artwork_path(hash, &state.artwork_dir) {
-            return Ok(Some(cached.to_string_lossy().to_string()));
+    tauri::async_runtime::spawn_blocking(move || {
+        let (track_path, artwork_hash) = {
+            let db = db_arc.lock();
+            let track = db.get_track_by_id(&track_id)?.ok_or_else(|| {
+                SpotError::not_found(
+                    "Track not found.",
+                    "Could not locate track for artwork lookup.",
+                    "Refresh your library view.",
+                )
+            })?;
+            (track.path, track.artwork_hash)
+        };
+
+        if let Some(ref hash) = artwork_hash {
+            if let Some(cached) = resolve_cached_artwork_path(hash, &artwork_dir) {
+                return Ok(Some(cached.to_string_lossy().to_string()));
+            }
         }
-    }
 
-    let extracted = extract_and_cache_artwork(Path::new(&track_path), &state.artwork_dir)
-        .map_err(|e| {
-            SpotError::new(
-                SpotErrorCode::MetadataReadError,
-                "Spot could not extract artwork from this audio file.",
-                e,
-                "The audio track itself remains playable.",
-                true,
-            )
-        })?;
+        let extracted = extract_and_cache_artwork(Path::new(&track_path), &artwork_dir)
+            .map_err(|e| {
+                SpotError::new(
+                    SpotErrorCode::MetadataReadError,
+                    "Spot could not extract artwork from this audio file.",
+                    e,
+                    "The audio track itself remains playable.",
+                    true,
+                )
+            })?;
 
-    if let Some((hash, cached_path)) = extracted {
-        let db = state.db.lock();
-        let _ = db.set_track_artwork_hash(&track_id, &hash);
-        return Ok(Some(cached_path.to_string_lossy().to_string()));
-    }
+        if let Some((hash, cached_path)) = extracted {
+            let db = db_arc.lock();
+            let _ = db.set_track_artwork_hash(&track_id, &hash);
+            return Ok(Some(cached_path.to_string_lossy().to_string()));
+        }
 
-    Ok(None)
+        Ok(None)
+    })
+    .await
+    .map_err(|e| {
+        SpotError::new(
+            SpotErrorCode::InternalError,
+            "Artwork lookup task failed unexpectedly.",
+            e.to_string(),
+            "Refresh your library view.",
+            true,
+        )
+    })?
 }
 
 #[tauri::command]

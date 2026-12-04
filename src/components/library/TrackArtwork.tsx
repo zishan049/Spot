@@ -12,17 +12,63 @@ interface TrackArtworkProps {
   sizeClass?: string;
   className?: string;
   smoothTransition?: boolean;
+  dataMorphSource?: string;
+  dataMorphTarget?: string;
 }
 
 const ARTWORK_CROSSFADE_MS = 460;
 
-export const TrackArtwork: React.FC<TrackArtworkProps> = memo(({
+const StaticTrackArtwork: React.FC<Omit<TrackArtworkProps, 'smoothTransition'>> = memo(({
   trackId,
   hasArtwork = true,
   alt,
   sizeClass = 'w-10 h-10',
   className,
-  smoothTransition = false,
+  dataMorphSource,
+  dataMorphTarget,
+}) => {
+  const artworkUrl = useLibraryStore((s) => s.artworkThumbUrls[trackId] ?? s.artworkUrls[trackId]);
+  const ensureArtwork = useLibraryStore((s) => s.ensureArtwork);
+
+  useEffect(() => {
+    if (hasArtwork && artworkUrl === undefined) {
+      void ensureArtwork(trackId);
+    }
+  }, [trackId, hasArtwork, artworkUrl, ensureArtwork]);
+
+  return (
+    <div
+      data-morph-source={dataMorphSource}
+      data-morph-target={dataMorphTarget}
+      className={clsx(
+        'rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] overflow-hidden flex items-center justify-center shrink-0',
+        sizeClass,
+        className
+      )}
+    >
+      {artworkUrl ? (
+        <img
+          src={artworkUrl}
+          alt={alt}
+          loading="eager"
+          decoding="async"
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <Disc3 className="w-1/2 h-1/2 text-[var(--text-muted)]" />
+      )}
+    </div>
+  );
+});
+
+StaticTrackArtwork.displayName = 'StaticTrackArtwork';
+
+const AnimatedTrackArtwork: React.FC<Omit<TrackArtworkProps, 'smoothTransition'>> = memo(({
+  trackId,
+  hasArtwork = true,
+  alt,
+  sizeClass = 'w-10 h-10',
+  className,
 }) => {
   const artworkUrl = useLibraryStore((s) => s.artworkUrls[trackId]);
   const ensureArtwork = useLibraryStore((s) => s.ensureArtwork);
@@ -35,47 +81,18 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = memo(({
   }, [trackId, hasArtwork, artworkUrl, ensureArtwork]);
 
   const { backUrl, frontUrl, frontReady, isShowingImage, handleFrontLoaded } =
-    useCrossfadeMedia(
-      smoothTransition ? artworkUrl : null,
-      smoothTransition && hasArtwork,
-      ARTWORK_CROSSFADE_MS,
-      reducedMotion
-    );
+    useCrossfadeMedia(artworkUrl, hasArtwork, ARTWORK_CROSSFADE_MS, reducedMotion);
 
   const frontImgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     const img = frontImgRef.current;
-    if (smoothTransition && frontUrl && img && img.complete && img.naturalWidth > 0) {
+    if (frontUrl && img && img.complete && img.naturalWidth > 0) {
       const raf = window.requestAnimationFrame(() => handleFrontLoaded(frontUrl));
       return () => window.cancelAnimationFrame(raf);
     }
     return undefined;
-  }, [smoothTransition, frontUrl, handleFrontLoaded]);
-
-  if (!smoothTransition) {
-    return (
-      <div
-        className={clsx(
-          'rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] overflow-hidden flex items-center justify-center shrink-0',
-          sizeClass,
-          className
-        )}
-      >
-        {artworkUrl ? (
-          <img
-            src={artworkUrl}
-            alt={alt}
-            loading="lazy"
-            decoding="async"
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <Disc3 className="w-1/2 h-1/2 text-[var(--text-muted)]" />
-        )}
-      </div>
-    );
-  }
+  }, [frontUrl, handleFrontLoaded]);
 
   const transitionCss = reducedMotion
     ? 'none'
@@ -122,5 +139,14 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = memo(({
     </div>
   );
 });
+
+AnimatedTrackArtwork.displayName = 'AnimatedTrackArtwork';
+
+export const TrackArtwork: React.FC<TrackArtworkProps> = memo(({
+  smoothTransition = false,
+  ...props
+}) =>
+  smoothTransition ? <AnimatedTrackArtwork {...props} /> : <StaticTrackArtwork {...props} />
+);
 
 TrackArtwork.displayName = 'TrackArtwork';

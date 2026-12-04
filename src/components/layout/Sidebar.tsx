@@ -10,21 +10,19 @@ import { AnimatedNavIcon } from '../ui/animated-icons/AnimatedNavIcon';
 import { PRIMARY_NAV, WORKSPACE_NAV, type SpotNavItem } from './navItems';
 
 export const Sidebar: React.FC = () => {
-  const {
-    route,
-    navigate,
-    sidebarWidth,
-    sidebarCollapsed,
-    toggleSidebarCollapsed,
-    stats,
-  } = useAppStore();
-  const tracks = useLibraryStore((s) => s.tracks);
+  const route = useAppStore((s) => s.route);
+  const navigate = useAppStore((s) => s.navigate);
+  const sidebarWidth = useAppStore((s) => s.sidebarWidth);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const toggleSidebarCollapsed = useAppStore((s) => s.toggleSidebarCollapsed);
+  const statsTrackCount = useAppStore((s) => s.stats.trackCount);
+  const tracksCount = useLibraryStore((s) => s.tracks.length);
   const playbackState = usePlaybackStore((s) => s.status.state);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const effectiveWidth = sidebarCollapsed ? 68 : sidebarWidth;
   const isPlaying = playbackState === 'playing';
-  const totalCount = tracks.length || stats.trackCount;
+  const totalCount = tracksCount || statsTrackCount;
 
   const renderNavButton = (item: SpotNavItem) => {
     const active = route === item.id;
@@ -47,7 +45,7 @@ export const Sidebar: React.FC = () => {
         aria-label={item.label}
         aria-current={active ? 'page' : undefined}
         className={clsx(
-          'relative w-full flex items-center gap-3 px-2.5 py-2 rounded-[var(--radius-md)] text-sm font-medium transition-all duration-150 cursor-pointer group active:scale-[0.985]',
+          'relative w-full flex items-center gap-3 px-2.5 py-2 rounded-[var(--radius-md)] text-sm font-medium transition-colors duration-150 cursor-pointer group active:scale-[0.985]',
           active
             ? 'text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]',

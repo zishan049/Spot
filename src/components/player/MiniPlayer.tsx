@@ -35,32 +35,31 @@ function formatTime(ms: number): string {
 }
 
 export const MiniPlayer: React.FC = () => {
-  const {
-    rightPanel,
-    toggleRightPanel,
-    setFullPlayerOpen,
-    openTrackDetails,
-    miniPlayerOverride,
-    splashRevealStage,
-    showMiniPlayer,
-    hideMiniPlayer,
-  } = useAppStore();
-  const { tracks, toggleFavorite } = useLibraryStore();
-  const { openAddToPlayCardModal } = usePlayCardsStore();
+  const rightPanel = useAppStore((s) => s.rightPanel);
+  const toggleRightPanel = useAppStore((s) => s.toggleRightPanel);
+  const setFullPlayerOpen = useAppStore((s) => s.setFullPlayerOpen);
+  const openTrackDetails = useAppStore((s) => s.openTrackDetails);
+  const miniPlayerOverride = useAppStore((s) => s.miniPlayerOverride);
+  const splashRevealStage = useAppStore((s) => s.splashRevealStage);
+  const showMiniPlayer = useAppStore((s) => s.showMiniPlayer);
+  const hideMiniPlayer = useAppStore((s) => s.hideMiniPlayer);
+  const openAddToPlayCardModal = usePlayCardsStore((s) => s.openAddToPlayCardModal);
   const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
-  const {
-    status,
-    currentTrack,
-    togglePlayPause,
-    stop,
-    next,
-    previous,
-    seek,
-    toggleShuffle,
-    setRepeatMode,
-    toggleMute,
-    setVolume,
-  } = usePlaybackStore();
+  const status = usePlaybackStore((s) => s.status);
+  const currentTrack = usePlaybackStore((s) => s.currentTrack);
+  const togglePlayPause = usePlaybackStore((s) => s.togglePlayPause);
+  const stop = usePlaybackStore((s) => s.stop);
+  const next = usePlaybackStore((s) => s.next);
+  const previous = usePlaybackStore((s) => s.previous);
+  const seek = usePlaybackStore((s) => s.seek);
+  const toggleShuffle = usePlaybackStore((s) => s.toggleShuffle);
+  const setRepeatMode = usePlaybackStore((s) => s.setRepeatMode);
+  const toggleMute = usePlaybackStore((s) => s.toggleMute);
+  const setVolume = usePlaybackStore((s) => s.setVolume);
+  const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
+  const liveTrack = useLibraryStore((s) =>
+    currentTrack ? s.tracks.find((t) => t.id === currentTrack.id) ?? currentTrack : null
+  );
 
   const isPlaying = status.state === 'playing';
   const isError = status.state === 'error';
@@ -75,9 +74,6 @@ export const MiniPlayer: React.FC = () => {
         ? false
         : hasActivePlayback;
 
-  const liveTrack = currentTrack
-    ? tracks.find((t) => t.id === currentTrack.id) ?? currentTrack
-    : null;
   const holdDockSettle = !reducedMotion && splashRevealStage === 'holding';
   const [bootDockSettling, setBootDockSettling] = useState(holdDockSettle);
 

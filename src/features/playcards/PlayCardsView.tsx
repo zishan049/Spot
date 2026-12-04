@@ -18,6 +18,7 @@ import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { buildContextQueueFromTrack } from '../../utils/queue';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
 import { AudioFormatBadge } from '../../components/badges/AudioFormatBadge';
+import { FavoriteHeartButton } from '../../components/ui/FavoriteHeartButton';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
 
 function formatTotalDuration(ms: number): string {
@@ -408,6 +409,12 @@ export const PlayCardsView: React.FC = () => {
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         <AudioFormatBadge audio={track.audio} size="xs" />
+                        <FavoriteHeartButton
+                          trackId={track.id}
+                          title={track.title}
+                          isFavorite={track.isFavorite}
+                          size="xs"
+                        />
                         <button
                           type="button"
                           disabled={idx === 0}

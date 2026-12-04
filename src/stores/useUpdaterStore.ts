@@ -26,11 +26,16 @@ export interface UpdaterStoreState {
   bannerDismissed: boolean;
   lastCheckedAt: number | null;
   isReleaseNotesOpen: boolean;
+  isBootAutoUpdateActive: boolean;
+  bootUpdateDismissed: boolean;
 
   initVersion: () => Promise<void>;
   checkForUpdates: (silent?: boolean) => Promise<boolean>;
   downloadUpdate: () => Promise<void>;
   installAndRestart: () => Promise<void>;
+  runBootAutoUpdate: (canHoldSplash?: () => boolean) => Promise<void>;
+  retryBootAutoUpdate: () => Promise<void>;
+  skipBootAutoUpdate: () => void;
   dismissBanner: () => void;
   setReleaseNotesOpen: (open: boolean) => void;
   resetStatus: () => void;
@@ -63,7 +68,7 @@ export function formatUpdateBytes(bytes: number): string {
 
 export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
   status: 'idle',
-  currentVersion: '0.1.3',
+  currentVersion: '0.1.4',
   newVersion: null,
   releaseDate: null,
   releaseNotes: null,
@@ -74,6 +79,8 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
   bannerDismissed: false,
   lastCheckedAt: null,
   isReleaseNotesOpen: false,
+  isBootAutoUpdateActive: false,
+  bootUpdateDismissed: false,
 
   initVersion: async () => {
     if (!isTauriRuntime()) return;
@@ -245,6 +252,55 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
       });
     }
   },
+
+  runBootAutoUpdate: async (canHoldSplash) => {
+    if (!isTauriRuntime() || get().bootUpdateDismissed) return;
+    const found = await get().checkForUpdates(true);
+    if (!found || get().bootUpdateDismissed) return;
+    if (canHoldSplash && !canHoldSplash()) {
+      // Splash already dismissed (e.g. slow network or reduced motion): surface normal in-app notice instead
+      return;
+    }
+
+    set({ isBootAutoUpdateActive: true });
+    await get().downloadUpdate();
+
+    if (get().status === 'ready' && !get().bootUpdateDismissed) {
+      await get().installAndRestart();
+    }
+  },
+
+  retryBootAutoUpdate: async () => {
+    set({
+      bootUpdateDismissed: false,
+      isBootAutoUpdateActive: true,
+      errorMessage: null,
+    });
+    if (pendingUpdate && get().downloadProgress === 100) {
+      await get().installAndRestart();
+      return;
+    }
+    if (pendingUpdate) {
+      await get().downloadUpdate();
+      if (get().status === 'ready' && !get().bootUpdateDismissed) {
+        await get().installAndRestart();
+      }
+      return;
+    }
+    const found = await get().checkForUpdates(false);
+    if (found && !get().bootUpdateDismissed) {
+      await get().downloadUpdate();
+      if (get().status === 'ready' && !get().bootUpdateDismissed) {
+        await get().installAndRestart();
+      }
+    }
+  },
+
+  skipBootAutoUpdate: () =>
+    set({
+      bootUpdateDismissed: true,
+      isBootAutoUpdateActive: false,
+    }),
 
   dismissBanner: () => set({ bannerDismissed: true, isReleaseNotesOpen: false }),
 

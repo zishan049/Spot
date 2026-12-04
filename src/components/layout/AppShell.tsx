@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { useAppStore } from '../../stores/useAppStore';
+import React, { createContext, useContext, useEffect } from 'react';
+import { motion } from 'motion/react';
+import { useAppStore, type AppRoute } from '../../stores/useAppStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
@@ -19,25 +19,86 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
+interface RouteStageContextValue {
+  activeRoute: AppRoute;
+  isMiniPlayerVisible: boolean;
+}
+
+const RouteStageContext = createContext<RouteStageContextValue>({
+  activeRoute: 'home',
+  isMiniPlayerVisible: false,
+});
+
+interface RoutePaneProps {
+  paneRoute: AppRoute;
+  isLibrary?: boolean;
+  children: React.ReactNode;
+}
+
+/**
+ * Hosts a single route view inside the clipped View Transition stage, keeping inactive
+ * cached panes warm via `content-visibility: hidden` + `inert` for instant back navigation.
+ */
+export const RoutePane: React.FC<RoutePaneProps> = ({
+  paneRoute,
+  isLibrary = false,
+  children,
+}) => {
+  const { activeRoute, isMiniPlayerVisible } = useContext(RouteStageContext);
+  const isActive = activeRoute === paneRoute;
+
+  return (
+    <div
+      data-route-pane={paneRoute}
+      data-inactive={!isActive ? 'true' : undefined}
+      aria-hidden={!isActive}
+      inert={!isActive}
+      tabIndex={-1}
+      id={isActive && !isLibrary ? 'spot-main-scroll' : undefined}
+      style={isActive && !isLibrary ? { scrollbarGutter: 'stable' } : undefined}
+      className={
+        isLibrary
+          ? 'spot-route-pane flex-1 min-h-0 flex flex-col px-5 sm:px-7 pt-4 overflow-hidden'
+          : `spot-route-pane flex-1 min-h-0 overflow-y-auto px-5 sm:px-7 pt-4 transition-[padding] duration-200 ${
+              isMiniPlayerVisible ? 'pb-32' : 'pb-12'
+            }`
+      }
+    >
+      <div
+        className={
+          isLibrary
+            ? 'w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col'
+            : 'w-full max-w-6xl mx-auto min-h-full'
+        }
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
-  const {
-    route,
-    sidebarCollapsed,
-    rightPanel,
-    resizeSidebarBy,
-    resizeRightPanelBy,
-    miniPlayerOverride,
-    splashRevealStage,
-    bootstrapError,
-    bootstrap,
-  } = useAppStore();
+  const route = useAppStore((s) => s.route);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const rightPanel = useAppStore((s) => s.rightPanel);
+  const resizeSidebarBy = useAppStore((s) => s.resizeSidebarBy);
+  const resizeRightPanelBy = useAppStore((s) => s.resizeRightPanelBy);
+  const miniPlayerOverride = useAppStore((s) => s.miniPlayerOverride);
+  const splashRevealStage = useAppStore((s) => s.splashRevealStage);
+  const bootstrapError = useAppStore((s) => s.bootstrapError);
+  const bootstrap = useAppStore((s) => s.bootstrap);
   const currentTrack = usePlaybackStore((s) => s.currentTrack);
   const playbackState = usePlaybackStore((s) => s.status.state);
   const artworkUrl = useLibraryStore((s) =>
     currentTrack ? s.artworkUrls[currentTrack.id] : null
   );
+  const backdropArtworkUrl = useLibraryStore((s) =>
+    currentTrack
+      ? s.artworkThumbUrls[currentTrack.id] ?? s.artworkUrls[currentTrack.id]
+      : null
+  );
   const ensureArtwork = useLibraryStore((s) => s.ensureArtwork);
-  const { settings } = useSettingsStore();
+  const settings = useSettingsStore((s) => s.settings);
 
   useEffect(() => {
     if (currentTrack?.id && currentTrack.hasArtwork) {
@@ -74,7 +135,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       >
       {/* Blurred Active Track Artwork Backdrop (GPU-cached fixed layer with smooth track crossfades) */}
       <BlurredArtworkBackdrop
-        artworkUrl={artworkUrl}
+        artworkUrl={backdropArtworkUrl ?? artworkUrl}
         hasArtwork={currentTrack?.hasArtwork ?? false}
         enabled={showArtworkBackdrop}
         targetOpacity={settings.theme === 'studio' ? 0.16 : 0.24}
@@ -118,65 +179,39 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           {isTopbar && <FloatingNavPill />}
 
           <GlobalContextMenu>
-            <main
-              id="spot-main-scroll"
-              style={{ scrollbarGutter: 'stable' }}
-              className={`flex-1 overflow-y-auto px-5 sm:px-7 pt-4 transition-[padding] duration-200 ${
-                isMiniPlayerVisible ? 'pb-32' : 'pb-12'
-              }`}
-            >
-              <div className="w-full max-w-6xl mx-auto min-h-full">
-                {bootstrapError && (
-                  <div className="mb-4">
-                    <ErrorBanner
-                      error={bootstrapError}
-                      onRetry={() => void bootstrap()}
-                    />
-                  </div>
-                )}
-                <motion.div
-                  key={route}
-                  initial={reducedMotion ? false : { opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={
-                    reducedMotion
-                      ? { duration: 0 }
-                      : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
-                  }
-                  className="min-h-full"
-                >
+            <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+              {bootstrapError && (
+                <div className="w-full max-w-6xl mx-auto px-5 sm:px-7 pt-4 shrink-0">
+                  <ErrorBanner
+                    error={bootstrapError}
+                    onRetry={() => void bootstrap()}
+                  />
+                </div>
+              )}
+              <main className="spot-page-stage relative flex-1 min-h-0 flex flex-col overflow-hidden">
+                <RouteStageContext.Provider value={{ activeRoute: route, isMiniPlayerVisible }}>
                   {children}
-                </motion.div>
-              </div>
-            </main>
+                </RouteStageContext.Provider>
+              </main>
+            </div>
           </GlobalContextMenu>
 
           {/* Persistent MiniPlayer floats cleanly ONLY inside center column — never occludes Sidebar or Right Drawer */}
           <MiniPlayer />
         </div>
 
-        <AnimatePresence initial={false}>
-          {rightPanel !== 'closed' && (
-            <motion.div
-              key="right-drawer-container"
-              initial={reducedMotion ? false : { width: 0, opacity: 0 }}
-              animate={{ width: 'auto', opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              transition={
-                reducedMotion
-                  ? { duration: 0 }
-                  : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
-              }
-              className="h-full shrink-0 flex overflow-hidden z-20"
-            >
-              <ResizeHandle
-                ariaLabel="Resize side panel"
-                onResize={(dx) => resizeRightPanelBy(-dx)}
-              />
-              <RightPanel />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {rightPanel !== 'closed' && (
+          <div
+            data-testid="right-drawer-container"
+            className="spot-details-drawer h-full shrink-0 flex overflow-hidden z-20"
+          >
+            <ResizeHandle
+              ariaLabel="Resize side panel"
+              onResize={(dx) => resizeRightPanelBy(-dx)}
+            />
+            <RightPanel />
+          </div>
+        )}
       </div>
 
       {/* Global Search Modal dropdown anchored smoothly under TitleBar pill */}

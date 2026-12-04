@@ -214,6 +214,7 @@ pub fn run() {
             get_settings,
             update_settings,
             pick_music_folders,
+            reset_app_profile,
             list_library_sources,
             add_library_source,
             remove_library_source,

@@ -1,6 +1,6 @@
 [package]
 name = "spot"
-version = "0.1.3"
+version = "0.1.4"
 description = "Spot — Offline-first local music library and player"
 authors = ["Spot"]
 edition = "2021"

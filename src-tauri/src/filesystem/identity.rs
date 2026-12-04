@@ -50,6 +50,10 @@ impl SessionPaths {
     pub fn is_allowed(&self, path: &Path) -> bool {
         is_in_allowed_set(&self.0.lock().unwrap(), path)
     }
+
+    pub fn clear(&self) {
+        self.0.lock().unwrap().clear();
+    }
 }
 
 pub fn is_in_allowed_set(allowed: &HashSet<PathBuf>, path: &Path) -> bool {

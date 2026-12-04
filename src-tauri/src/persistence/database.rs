@@ -106,6 +106,34 @@ impl Database {
             )
             .map_err(SpotError::db)
     }
+
+    /// Wipes all user data, indexed metadata, PlayCards, history, queue, and settings
+    /// while preserving `schema_migrations`.
+    pub fn reset_all_data(&mut self) -> Result<(), SpotError> {
+        let tx = self.conn.transaction().map_err(SpotError::db)?;
+        tx.execute_batch(
+            "DELETE FROM playcard_tracks;
+             DELETE FROM playcards;
+             DELETE FROM favorites;
+             DELETE FROM playback_history;
+             DELETE FROM track_locations;
+             DELETE FROM track_lyrics;
+             DELETE FROM tracks;
+             DELETE FROM tracks_fts;
+             DELETE FROM library_sources;
+             DELETE FROM queue_state;
+             DELETE FROM scan_jobs;
+             DELETE FROM smart_sort_file_operations;
+             DELETE FROM smart_sort_operations;
+             DELETE FROM app_settings;",
+        )
+        .map_err(SpotError::db)?;
+        tx.commit().map_err(SpotError::db)?;
+        let _ = self
+            .conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
+        Ok(())
+    }
 }
 
 #[cfg(test)]

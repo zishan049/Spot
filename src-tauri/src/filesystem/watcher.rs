@@ -48,37 +48,40 @@ pub fn spawn_source_watcher(
             let mut last_fingerprints: HashMap<String, u64> = HashMap::new();
 
             loop {
-                std::thread::sleep(Duration::from_secs(12));
+                std::thread::sleep(Duration::from_secs(15));
 
                 if is_scanning.load(Ordering::Relaxed) {
                     continue;
                 }
 
-                let (watch_enabled, sources) = {
+                let sources = {
                     let guard = db.lock();
-                    let settings = guard.load_app_settings().unwrap_or_default();
-                    let srcs = guard.list_library_sources().unwrap_or_default();
-                    (settings.watch_sources, srcs)
+                    let watch_enabled = guard
+                        .load_app_settings()
+                        .map(|s| s.watch_sources)
+                        .unwrap_or(false);
+                    if !watch_enabled {
+                        Vec::new()
+                    } else {
+                        guard.list_watched_source_paths().unwrap_or_default()
+                    }
                 };
 
-                if !watch_enabled || sources.is_empty() {
+                if sources.is_empty() {
                     continue;
                 }
 
                 let mut changed_source_ids: Vec<String> = Vec::new();
-                for src in &sources {
-                    if !src.watch_enabled {
-                        continue;
-                    }
-                    let path = PathBuf::from(&src.path);
+                for (src_id, src_path) in &sources {
+                    let path = PathBuf::from(src_path);
                     if let Some(fp) = compute_dir_fingerprint(&path) {
-                        match last_fingerprints.get(&src.id) {
+                        match last_fingerprints.get(src_id) {
                             Some(&prev) if prev != fp => {
-                                last_fingerprints.insert(src.id.clone(), fp);
-                                changed_source_ids.push(src.id.clone());
+                                last_fingerprints.insert(src_id.clone(), fp);
+                                changed_source_ids.push(src_id.clone());
                             }
                             None => {
-                                last_fingerprints.insert(src.id.clone(), fp);
+                                last_fingerprints.insert(src_id.clone(), fp);
                             }
                             _ => {}
                         }

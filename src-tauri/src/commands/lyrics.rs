@@ -39,6 +39,10 @@ fn waveform_cache() -> &'static Mutex<HashMap<String, Vec<f32>>> {
     WAVEFORM_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(crate) fn clear_waveform_memory_cache() {
+    waveform_cache().lock().clear();
+}
+
 #[tauri::command]
 pub async fn get_track_waveform(
     state: State<'_, AppState>,
@@ -157,25 +161,43 @@ pub fn export_lyrics_lrc(
     export_track_lyrics_to_lrc(&db, &ldb, &track_id)
 }
 
-fn preempt_active_transcription(state: &AppState) {
-    state.transcribe_generation.fetch_add(1, Ordering::SeqCst);
-    if let Some(pid) = state.active_transcribe_pid.lock().take() {
+pub(crate) fn preempt_transcription_flags(
+    transcribe_generation: &std::sync::atomic::AtomicU64,
+    active_transcribe_pid: &Mutex<Option<u32>>,
+    is_transcribing: &std::sync::atomic::AtomicBool,
+    batch_transcribe_cancel: &std::sync::atomic::AtomicBool,
+    batch_transcribe_pid: &Mutex<Option<u32>>,
+    is_batch_transcribing: &std::sync::atomic::AtomicBool,
+) {
+    transcribe_generation.fetch_add(1, Ordering::SeqCst);
+    if let Some(pid) = active_transcribe_pid.lock().take() {
         kill_process_by_pid(pid);
     }
-    state.batch_transcribe_cancel.store(true, Ordering::SeqCst);
-    if let Some(pid) = state.batch_transcribe_pid.lock().take() {
+    batch_transcribe_cancel.store(true, Ordering::SeqCst);
+    if let Some(pid) = batch_transcribe_pid.lock().take() {
         kill_process_by_pid(pid);
     }
 
     for _ in 0..25 {
-        if !state.is_transcribing.load(Ordering::SeqCst)
-            && !state.is_batch_transcribing.load(Ordering::SeqCst)
+        if !is_transcribing.load(Ordering::SeqCst)
+            && !is_batch_transcribing.load(Ordering::SeqCst)
         {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    state.is_transcribing.store(false, Ordering::SeqCst);
+    is_transcribing.store(false, Ordering::SeqCst);
+}
+
+fn preempt_active_transcription(state: &AppState) {
+    preempt_transcription_flags(
+        &state.transcribe_generation,
+        &state.active_transcribe_pid,
+        &state.is_transcribing,
+        &state.batch_transcribe_cancel,
+        &state.batch_transcribe_pid,
+        &state.is_batch_transcribing,
+    );
 }
 
 #[tauri::command]

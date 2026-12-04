@@ -22,6 +22,7 @@ import { TrackArtwork } from '../library/TrackArtwork';
 import { SwipeRow } from '../ui/SwipeRow';
 import { FuseButton } from '../ui/FuseButton';
 import { RubberSegment } from '../ui/RubberSegment';
+import { FavoriteHeartButton } from '../ui/FavoriteHeartButton';
 
 type DrawerTab = Exclude<RightPanelMode, 'closed'>;
 
@@ -40,24 +41,29 @@ function formatDuration(ms?: number | null): string {
 }
 
 export const RightPanel: React.FC = () => {
-  const { rightPanel, rightPanelWidth, setRightPanel, selectedTrackId, openLibraryBranch } =
-    useAppStore();
-  const {
-    queue,
-    currentTrack,
-    status,
-    history,
-    playQueueIndex,
-    removeFromQueue,
-    clearQueue,
-    playTrack,
-  } = usePlaybackStore();
-  const { tracks, revealTrackInFolder, toggleFavorite, updateTrackDbMetadata } = useLibraryStore();
-
-  const inspectedTrack = selectedTrackId
-    ? tracks.find((t) => t.id === selectedTrackId) ??
-      (currentTrack?.id === selectedTrackId ? currentTrack : null)
-    : currentTrack;
+  const rightPanel = useAppStore((s) => s.rightPanel);
+  const rightPanelWidth = useAppStore((s) => s.rightPanelWidth);
+  const isInspectMorphing = useAppStore((s) => s.isInspectMorphing);
+  const setRightPanel = useAppStore((s) => s.setRightPanel);
+  const selectedTrackId = useAppStore((s) => s.selectedTrackId);
+  const openLibraryBranch = useAppStore((s) => s.openLibraryBranch);
+  const queue = usePlaybackStore((s) => s.queue);
+  const currentTrack = usePlaybackStore((s) => s.currentTrack);
+  const status = usePlaybackStore((s) => s.status);
+  const history = usePlaybackStore((s) => s.history);
+  const playQueueIndex = usePlaybackStore((s) => s.playQueueIndex);
+  const removeFromQueue = usePlaybackStore((s) => s.removeFromQueue);
+  const clearQueue = usePlaybackStore((s) => s.clearQueue);
+  const playTrack = usePlaybackStore((s) => s.playTrack);
+  const revealTrackInFolder = useLibraryStore((s) => s.revealTrackInFolder);
+  const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
+  const updateTrackDbMetadata = useLibraryStore((s) => s.updateTrackDbMetadata);
+  const inspectedTrack = useLibraryStore((s) =>
+    selectedTrackId
+      ? s.tracks.find((t) => t.id === selectedTrackId) ??
+        (currentTrack?.id === selectedTrackId ? currentTrack : null)
+      : currentTrack
+  );
 
   const [editingMeta, setEditingMeta] = useState(false);
   const [title, setTitle] = useState('');
@@ -120,8 +126,8 @@ export const RightPanel: React.FC = () => {
             ? 'Listening History Panel'
             : 'Track Details Panel'
       }
-      style={{ width: `${rightPanelWidth}px` }}
-      className="h-full shrink-0 bg-[var(--bg-sidebar)]/90 backdrop-blur-2xl border-l border-[var(--border-subtle)] flex flex-col overflow-hidden select-none z-20"
+      style={{ width: `${rightPanelWidth}px`, contain: 'layout style' }}
+      className="h-full shrink-0 bg-[var(--bg-sidebar)]/94 backdrop-blur-md border-l border-[var(--border-subtle)] flex flex-col overflow-hidden select-none z-20"
     >
       {/* Compact Drawer Header with Single-Row RubberSegment Tabs */}
       <div className="h-12 px-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-1.5 shrink-0 bg-[var(--bg-surface)]/45 overflow-hidden">
@@ -319,10 +325,17 @@ export const RightPanel: React.FC = () => {
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
                           <span className="text-[10px] font-mono-tech text-[var(--text-muted)]">
                             {formatDuration(t.audio.durationMs)}
                           </span>
+                          <FavoriteHeartButton
+                            trackId={t.id}
+                            title={t.title}
+                            isFavorite={t.isFavorite}
+                            onToggle={(id) => void toggleFavorite(id)}
+                            size="xs"
+                          />
                           <button
                             type="button"
                             onClick={() => void removeFromQueue(origIdx)}
@@ -359,12 +372,12 @@ export const RightPanel: React.FC = () => {
                   <ul className="space-y-1">
                     {earlierItems.map(({ track: t, origIdx }) => (
                       <li key={`earlier-${t.id}-${origIdx}`}>
-                        <button
-                          type="button"
-                          onClick={() => void playQueueIndex(origIdx)}
-                          className="w-full px-2 py-1.5 rounded-[var(--radius-md)] opacity-70 hover:opacity-100 hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 text-left cursor-pointer transition-all"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-full px-2 py-1.5 rounded-[var(--radius-md)] opacity-70 hover:opacity-100 hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 transition-all">
+                          <button
+                            type="button"
+                            onClick={() => void playQueueIndex(origIdx)}
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                          >
                             <TrackArtwork
                               trackId={t.id}
                               hasArtwork={t.hasArtwork}
@@ -377,11 +390,20 @@ export const RightPanel: React.FC = () => {
                                 {t.artist}
                               </div>
                             </div>
+                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <FavoriteHeartButton
+                              trackId={t.id}
+                              title={t.title}
+                              isFavorite={t.isFavorite}
+                              onToggle={(id) => void toggleFavorite(id)}
+                              size="xs"
+                            />
+                            <span className="text-[10px] font-mono-tech text-[var(--text-muted)]">
+                              {formatDuration(t.audio.durationMs)}
+                            </span>
                           </div>
-                          <span className="text-[10px] font-mono-tech text-[var(--text-muted)] shrink-0">
-                            {formatDuration(t.audio.durationMs)}
-                          </span>
-                        </button>
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -395,7 +417,7 @@ export const RightPanel: React.FC = () => {
         {activeTab === 'track-details' && (
           <motion.div
             key="drawer-details"
-            initial={{ opacity: 0, y: 5 }}
+            initial={isInspectMorphing ? false : { opacity: 0, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.14, ease: 'easeOut' }}
@@ -408,6 +430,7 @@ export const RightPanel: React.FC = () => {
                   hasArtwork={inspectedTrack.hasArtwork}
                   alt={inspectedTrack.album}
                   sizeClass="w-full aspect-square rounded-[var(--radius-lg)]"
+                  dataMorphTarget={inspectedTrack.id}
                 />
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -578,20 +601,31 @@ export const RightPanel: React.FC = () => {
               </div>
             ) : (
               history.slice(0, 25).map((item) => (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => void playTrack(item.track)}
-                  className="w-full p-2 rounded-[var(--radius-md)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                  className="w-full p-2 rounded-[var(--radius-md)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 transition-colors"
                 >
-                  <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => void playTrack(item.track)}
+                    className="min-w-0 flex-1 text-left cursor-pointer"
+                  >
                     <div className="text-xs font-medium truncate">{item.track.title}</div>
                     <div className="text-[11px] text-[var(--text-secondary)] truncate">
                       {item.track.artist}
                     </div>
+                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <FavoriteHeartButton
+                      trackId={item.track.id}
+                      title={item.track.title}
+                      isFavorite={item.track.isFavorite}
+                      onToggle={(id) => void toggleFavorite(id)}
+                      size="xs"
+                    />
+                    <AudioFormatBadge audio={item.track.audio} size="xs" />
                   </div>
-                  <AudioFormatBadge audio={item.track.audio} size="xs" />
-                </button>
+                </div>
               ))
             )}
           </motion.div>

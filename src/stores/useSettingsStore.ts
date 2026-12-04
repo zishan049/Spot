@@ -21,6 +21,7 @@ interface SettingsState {
   toggleNavLayout: () => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   scheduleUpdateSettings: (patch: Partial<AppSettings>, delayMs?: number) => void;
+  resetToDefaults: (nextSettings?: AppSettings) => void;
 }
 
 let pendingPatch: Partial<AppSettings> = {};
@@ -129,5 +130,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         set({ error: toSpotError(err) });
       });
     }, delayMs);
+  },
+
+  resetToDefaults: (nextSettings) => {
+    if (persistTimer !== null) {
+      window.clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    pendingPatch = {};
+    const resolved = nextSettings ?? { ...DEFAULT_SETTINGS };
+    applyThemeAttributes(resolved);
+    set({ settings: resolved, loaded: true, error: null });
   },
 }));

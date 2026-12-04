@@ -198,6 +198,17 @@ impl LyricsDatabase {
             .map_err(SpotError::db)?;
         Ok(())
     }
+
+    /// Removes all cached and transcribed lyrics rows from `lyrics.db`.
+    pub fn clear_all(&self) -> Result<(), SpotError> {
+        self.conn
+            .execute("DELETE FROM lyrics_entries;", [])
+            .map_err(SpotError::db)?;
+        let _ = self
+            .conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
+        Ok(())
+    }
 }
 
 #[cfg(test)]

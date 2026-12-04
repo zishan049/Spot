@@ -6,6 +6,7 @@ import { useAppStore } from '../stores/useAppStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
 import { useUpdaterStore } from '../stores/useUpdaterStore';
+import { useLyricsStore } from '../stores/useLyricsStore';
 import { hydrateStoresFromSettings } from '../stores/hydratePreferences';
 
 describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide, and global playback', () => {
@@ -20,12 +21,13 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
         libraryLayout: 'list',
         libraryFormatFilter: '',
         autoCheckUpdates: false,
+        autoTranscribeLyrics: false,
         onboardingCompleted: true,
       },
     }));
     useUpdaterStore.setState({
       status: 'idle',
-      currentVersion: '0.1.3',
+      currentVersion: '0.1.4',
       newVersion: null,
       releaseDate: null,
       releaseNotes: null,
@@ -256,7 +258,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     expect(playerBar).toHaveAttribute('data-hidden', 'true');
   });
 
-  it('queues active track list from clicked song onward while keeping explicit Queue items ahead and syncing UI counts', async () => {
+  it('plays only the clicked single track without auto-queueing library tracks while preserving explicit Queue items', async () => {
     const base = useLibraryStore.getState().tracks[0];
     const secondTrack = {
       ...base,
@@ -278,32 +280,38 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     fireEvent.click(screen.getByText('Browse Library (0)'));
     fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
 
-    // Playing t1 from Library queues active list [t1, t2, t3] from clicked song onward
-    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1', 't2', 't3']);
-    expect(screen.getByRole('tab', { name: /Queue \(2\)/i })).toBeInTheDocument();
+    // Playing t1 from Library plays only t1 without auto-queueing t2/t3
+    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1']);
+    expect(screen.getByRole('tab', { name: /Queue \(0\)/i })).toBeInTheDocument();
 
-    // Explicit Add to Queue puts Orbit Echo ahead of context Up Next tracks [t2, t3]
+    // Explicit Add to Queue adds Orbit Echo and syncs counts
     fireEvent.click(screen.getByLabelText('Queue Orbit Echo'));
-    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1', 't2', 't2', 't3']);
+    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1', 't2']);
     expect(usePlaybackStore.getState().status.explicitQueueIndices).toEqual([1]);
-    expect(screen.getByRole('tab', { name: /Queue \(3\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Queue \(1\)/i })).toBeInTheDocument();
 
-    // Clicking Queue drawer shows matching Up Next (3) ->
+    // Playing a single track when Queue has manual items keeps manual items in Up Next without adding library tracks
+    fireEvent.click(screen.getByLabelText('Play Nova Pulse'));
+    expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t3', 't2']);
+    expect(usePlaybackStore.getState().status.explicitQueueIndices).toEqual([1]);
+    expect(screen.getByRole('tab', { name: /Queue \(1\)/i })).toBeInTheDocument();
+
+    // Clicking Queue drawer shows matching Up Next (1) ->
     fireEvent.click(screen.getByLabelText('Open queue panel'));
-    expect(screen.getByText('Up Next (3) →')).toBeInTheDocument();
+    expect(screen.getByText('Up Next (1) →')).toBeInTheDocument();
 
-    // Advancing via next() moves Midnight Signal into collapsible Played Earlier (1) & leaves Up Next (2)
+    // Advancing via next() moves Nova Pulse into collapsible Played Earlier (1) & leaves Up Next (0)
     await usePlaybackStore.getState().next();
     expect(usePlaybackStore.getState().currentTrack?.id).toBe('t2');
     expect(usePlaybackStore.getState().status.queueIndex).toBe(1);
-    expect(screen.getByText('Up Next (2) →')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Queue \(2\)/i })).toBeInTheDocument();
+    expect(screen.getByText('Up Next (0) →')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Queue \(0\)/i })).toBeInTheDocument();
     const earlierToggle = screen.getByRole('button', { name: /Played Earlier \(1\)/i });
     expect(earlierToggle).toBeInTheDocument();
     fireEvent.click(earlierToggle);
-    expect(screen.getAllByText('Midnight Signal').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Nova Pulse').length).toBeGreaterThanOrEqual(1);
 
-    // Clear Queue preserves Now Playing t2 and drops Up Next + Earlier -> Up Next (0)
+    // Clear Queue preserves Now Playing t2 and drops Played Earlier
     await usePlaybackStore.getState().clearQueue();
     expect(usePlaybackStore.getState().currentTrack?.id).toBe('t2');
     expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t2']);
@@ -586,6 +594,44 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
           { name: /Restart to Update/i }
         )
       ).toBeInTheDocument();
+    });
+  });
+
+  it('shows seekable audio waveform in Full Player when track has no lyrics and auto lyrics is off', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByText('Browse Library (0)'));
+    fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
+    fireEvent.click(screen.getByLabelText('Open full player'));
+
+    const fullPlayerDialog = screen.getByRole('dialog', { name: 'Full Player' });
+    useLyricsStore.setState({ waveformTrackId: 't1', waveformPeaks: [0.25, 0.8, 0.45] });
+
+    await waitFor(() => {
+      expect(within(fullPlayerDialog).getByText('Waveform')).toBeInTheDocument();
+    });
+
+    fireEvent.click(within(fullPlayerDialog).getByRole('tab', { name: 'Lyrics' }));
+    expect(within(fullPlayerDialog).getByText('Click waveform to jump')).toBeInTheDocument();
+    const waveformSliders = within(fullPlayerDialog).getAllByRole('slider', {
+      name: 'Track playback waveform',
+    });
+    expect(waveformSliders).toHaveLength(2);
+    expect(within(fullPlayerDialog).getAllByText('Waveform')).toHaveLength(2);
+
+    // Seeking via the playback waveform updates playback position
+    fireEvent.keyDown(waveformSliders[1], { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(usePlaybackStore.getState().status.positionMs).toBeGreaterThanOrEqual(5000);
+    });
+
+    // Turning Auto Lyrics on switches out of the auto-off waveform fallback
+    useSettingsStore.setState((s) => ({
+      ...s,
+      settings: { ...s.settings, autoTranscribeLyrics: true },
+    }));
+
+    await waitFor(() => {
+      expect(within(fullPlayerDialog).getByText('No lyrics found for this song yet.')).toBeInTheDocument();
     });
   });
 });

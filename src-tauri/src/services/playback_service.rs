@@ -817,6 +817,26 @@ impl PlaybackService {
         self.emit_state();
     }
 
+    /// Stops playback and resets queue, current track, repeat, shuffle, and active generation
+    /// without persisting state (used when wiping the app profile).
+    pub fn reset_for_profile_clear(&self) {
+        self.engine.stop();
+        {
+            let mut m = self.inner.lock();
+            m.queue.clear();
+            m.queue_explicit.clear();
+            m.current_index = None;
+            m.state = PlaybackState::Idle;
+            m.repeat_mode = RepeatMode::Off;
+            m.shuffle = false;
+            m.active_generation = m.active_generation.wrapping_add(1);
+            m.error_message = None;
+        }
+        self.emit_queue_changed();
+        self.emit_track_changed(None);
+        self.emit_state();
+    }
+
     /// Synchronizes live playback queue and active track against indexed tracks.
     /// Any track deleted from the database is stripped from the queue; if the active
     /// playing/paused track was deleted, playback stops and current_track resets to None.

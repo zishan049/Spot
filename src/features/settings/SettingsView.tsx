@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpCircle,
@@ -31,6 +31,7 @@ import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { formatUpdateBytes, useUpdaterStore } from '../../stores/useUpdaterStore';
+import { resetAppProfile } from '../../stores/profileReset';
 import { hydrateStoresFromSettings } from '../../stores/hydratePreferences';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
 import { ReleaseNotesBody } from '../../components/feedback/ReleaseNotesBody';
@@ -75,6 +76,10 @@ export const SettingsView: React.FC = () => {
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<SpotError | null>(null);
+  const resetDialogRef = useRef<HTMLDialogElement | null>(null);
+  const cancelResetBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [isResettingProfile, setIsResettingProfile] = useState(false);
+  const [resetProfileError, setResetProfileError] = useState<string | null>(null);
 
   const {
     transcriberStatus,
@@ -171,6 +176,45 @@ export const SettingsView: React.FC = () => {
       setNotice(`Cleared ${removed} cached waveform files.`);
     } catch (err) {
       setError(toSpotError(err));
+    }
+  };
+
+  const openResetProfileDialog = () => {
+    setResetProfileError(null);
+    const dialog = resetDialogRef.current;
+    if (!dialog) return;
+    dialog.returnValue = '';
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
+    cancelResetBtnRef.current?.focus();
+  };
+
+  const closeResetProfileDialog = (returnValue: string) => {
+    const dialog = resetDialogRef.current;
+    if (!dialog) return;
+    if (typeof dialog.close === 'function') {
+      dialog.close(returnValue);
+    } else {
+      dialog.returnValue = returnValue;
+      dialog.removeAttribute('open');
+    }
+  };
+
+  const handleConfirmProfileReset = async () => {
+    if (isResettingProfile) return;
+    setIsResettingProfile(true);
+    setResetProfileError(null);
+    try {
+      await resetAppProfile();
+      closeResetProfileDialog('confirm');
+    } catch (err) {
+      const parsed = toSpotError(err);
+      setResetProfileError(parsed.why || parsed.what);
+    } finally {
+      setIsResettingProfile(false);
     }
   };
 
@@ -863,6 +907,27 @@ export const SettingsView: React.FC = () => {
                     onCommit={() => void handleClearWaveformCache()}
                   />
                 </div>
+
+                <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="text-sm font-semibold text-[var(--text-primary)]">
+                      Reset App Profile
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] max-w-xl leading-relaxed">
+                      Wipes Spot&apos;s local databases, PlayCards, favorites, history, artwork &amp;
+                      waveform caches, and downloaded Whisper models, then returns you to Onboarding.
+                      Your music files on disk are never touched.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openResetProfileDialog}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-[var(--radius-pill)] border border-[var(--danger)]/45 bg-[var(--danger-soft)] text-[var(--danger)] text-xs font-semibold hover:bg-[var(--danger)] hover:text-white transition-colors cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Reset App Profile</span>
+                  </button>
+                </div>
               </section>
             )}
 
@@ -907,9 +972,10 @@ export const SettingsView: React.FC = () => {
 
                 <label className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)] cursor-pointer">
                   <div>
-                    <div className="text-sm font-medium">Check for updates when opening Spot</div>
+                    <div className="text-sm font-medium">Auto-update when opening Spot</div>
                     <div className="text-xs text-[var(--text-secondary)]">
-                      Off by default. Checks quietly in the background when enabled.
+                      Off by default. When enabled, checks during launch and immediately downloads
+                      and installs new updates before entering Spot.
                     </div>
                   </div>
                   <JellyToggle
@@ -1095,6 +1161,82 @@ export const SettingsView: React.FC = () => {
           </motion.div>
         </AnimatePresence>
       </div>
+
+      <dialog
+        ref={resetDialogRef}
+        className="spot-confirm-dialog"
+        aria-labelledby="spot-reset-profile-title"
+        aria-describedby="spot-reset-profile-desc"
+        onCancel={(e) => {
+          if (isResettingProfile) {
+            e.preventDefault();
+          }
+        }}
+        onClose={(e) => {
+          const dialog = e.currentTarget;
+          const returnValue = dialog.returnValue;
+          dialog.returnValue = '';
+          if (returnValue !== 'confirm') {
+            setResetProfileError(null);
+          }
+        }}
+      >
+        <div className="p-6 space-y-5">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-full bg-[var(--danger-soft)] border border-[var(--danger)]/35 flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5 text-[var(--danger)]" />
+            </div>
+            <div className="space-y-1.5 min-w-0">
+              <h3
+                id="spot-reset-profile-title"
+                className="font-display text-lg font-bold text-[var(--text-primary)]"
+              >
+                Reset Spot App Profile?
+              </h3>
+              <p
+                id="spot-reset-profile-desc"
+                className="text-xs text-[var(--text-secondary)] leading-relaxed"
+              >
+                This permanently clears Spot&apos;s local databases, PlayCards, favorites, playback
+                history, artwork &amp; waveform caches, downloaded Whisper models, and preferences,
+                then returns you to First Launch Onboarding. Your actual music files on disk will{' '}
+                <strong>not</strong> be deleted.
+              </p>
+            </div>
+          </div>
+
+          {resetProfileError && (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
+            >
+              {resetProfileError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+            <button
+              ref={cancelResetBtnRef}
+              type="button"
+              autoFocus
+              disabled={isResettingProfile}
+              onClick={() => closeResetProfileDialog('cancel')}
+              className="glass-btn px-4 py-2 rounded-[var(--radius-pill)] text-xs font-medium cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isResettingProfile}
+              onClick={() => void handleConfirmProfileReset()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-pill)] bg-[var(--danger)] text-white text-xs font-semibold cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-60"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{isResettingProfile ? 'Resetting Profile...' : 'Yes, Reset App Profile'}</span>
+            </button>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 };

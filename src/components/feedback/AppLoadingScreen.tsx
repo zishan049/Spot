@@ -1,10 +1,12 @@
 import React, { useEffect, useId, useState } from 'react';
 import { motion, useIsPresent } from 'motion/react';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import { formatUpdateBytes, useUpdaterStore } from '../../stores/useUpdaterStore';
 import type { SpotTheme } from '../../types';
 
 export const BOOT_SPLASH_DURATION_MS = 5000;
 export const BOOT_SETTLE_DELAY_MS = 4150;
+export const BOOT_UPDATE_SKIP_DELAY_MS = 4000;
 
 export interface AppLoadingScreenProps {
   themeOverride?: SpotTheme;
@@ -44,6 +46,27 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ themeOverrid
   const isPresent = useIsPresent();
 
   const [apertureReleased, setApertureReleased] = useState(false);
+  const [skipVisibleForSlowDownload, setSkipVisibleForSlowDownload] = useState(false);
+
+  const updaterStatus = useUpdaterStore((s) => s.status);
+  const newVersion = useUpdaterStore((s) => s.newVersion);
+  const downloadProgress = useUpdaterStore((s) => s.downloadProgress);
+  const downloadedBytes = useUpdaterStore((s) => s.downloadedBytes);
+  const totalBytes = useUpdaterStore((s) => s.totalBytes);
+  const errorMessage = useUpdaterStore((s) => s.errorMessage);
+  const isBootAutoUpdateActive = useUpdaterStore((s) => s.isBootAutoUpdateActive);
+  const bootUpdateDismissed = useUpdaterStore((s) => s.bootUpdateDismissed);
+  const skipBootAutoUpdate = useUpdaterStore((s) => s.skipBootAutoUpdate);
+  const retryBootAutoUpdate = useUpdaterStore((s) => s.retryBootAutoUpdate);
+
+  const showUpdatePanel =
+    isBootAutoUpdateActive &&
+    !bootUpdateDismissed &&
+    (updaterStatus === 'available' ||
+      updaterStatus === 'downloading' ||
+      updaterStatus === 'ready' ||
+      updaterStatus === 'installing' ||
+      updaterStatus === 'error');
 
   useEffect(() => {
     if (reducedMotion) return;
@@ -52,6 +75,17 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ themeOverrid
     }, 4200);
     return () => window.clearTimeout(timer);
   }, [reducedMotion]);
+
+  useEffect(() => {
+    if (!showUpdatePanel || updaterStatus === 'error' || updaterStatus === 'installing') {
+      setSkipVisibleForSlowDownload(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSkipVisibleForSlowDownload(true);
+    }, BOOT_UPDATE_SKIP_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [showUpdatePanel, updaterStatus]);
 
   const uid = useId().replace(/:/g, '');
   const gradId = `spot-splash-grad-${uid}`;
@@ -63,7 +97,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ themeOverrid
   const scrimGradient = isStudio
     ? 'radial-gradient(circle at center, rgba(245, 245, 242, 0.24) 0%, rgba(245, 245, 242, 0.52) 100%)'
     : 'radial-gradient(circle at center, rgba(11, 11, 11, 0.24) 0%, rgba(11, 11, 11, 0.52) 100%)';
-  const isInteractiveDisabled = !isPresent || apertureReleased;
+  const isInteractiveDisabled = !isPresent || (!showUpdatePanel && apertureReleased);
 
   return (
     <motion.div
@@ -82,7 +116,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ themeOverrid
           : { duration: 0.08, ease: 'linear' },
       }}
       className={`fixed inset-0 z-[90] flex items-center justify-center select-none overflow-hidden ${
-        reducedMotion ? 'bg-[var(--bg-base)] ' : ''
+        reducedMotion || showUpdatePanel ? 'bg-[var(--bg-base)] ' : ''
       }${isInteractiveDisabled ? 'pointer-events-none' : 'pointer-events-auto'}`}
     >
       {/* Keep frameless window draggable until Act 8 aperture opens */}
@@ -145,7 +179,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ themeOverrid
         className="pointer-events-none absolute z-[2] w-[240px] h-[240px] spot-splash-glass"
         initial={reducedMotion ? { scale: 1, opacity: 1 } : { scale: 0.93, opacity: 0 }}
         animate={
-          reducedMotion
+          reducedMotion || showUpdatePanel
             ? { scale: 1, opacity: 1 }
             : {
                 scale: [0.93, 0.93, 1, 1.06],
@@ -204,7 +238,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ themeOverrid
         className="relative z-[3] pointer-events-none"
         initial={{ scale: 1, opacity: 1 }}
         animate={
-          reducedMotion
+          reducedMotion || showUpdatePanel
             ? { scale: 1, opacity: 1 }
             : {
                 scale: [1, 1, 1.03, 1.03],
@@ -651,6 +685,90 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ themeOverrid
           }
         />
       </motion.svg>
+
+      {showUpdatePanel && (
+        <motion.div
+          data-testid="splash-update-panel"
+          initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_QUINT_OUT }}
+          className="absolute inset-x-4 bottom-8 sm:bottom-auto sm:top-[calc(50%+144px)] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[360px] z-[10] spot-splash-glass p-4 space-y-2.5 text-left"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+              {updaterStatus === 'error'
+                ? 'Could Not Complete Update'
+                : updaterStatus === 'installing' || updaterStatus === 'ready'
+                  ? `Installing Spot v${newVersion ?? ''}...`
+                  : updaterStatus === 'downloading'
+                    ? `Downloading Spot v${newVersion ?? ''}...`
+                    : `Preparing Spot v${newVersion ?? ''}...`}
+            </span>
+            {updaterStatus !== 'error' && (updaterStatus === 'ready' || updaterStatus === 'installing' || downloadProgress > 0) && (
+              <span className="text-[11px] font-mono-tech font-semibold text-[var(--accent)] shrink-0">
+                {updaterStatus === 'ready' || updaterStatus === 'installing'
+                  ? '100%'
+                  : `${downloadProgress}%`}
+              </span>
+            )}
+          </div>
+
+          {updaterStatus !== 'error' ? (
+            <>
+              <progress
+                className="spot-progress"
+                aria-label="Spot application update progress"
+                max={100}
+                {...(updaterStatus === 'ready' || updaterStatus === 'installing'
+                  ? { value: 100 }
+                  : updaterStatus === 'downloading' && (totalBytes > 0 || downloadProgress > 0)
+                    ? { value: downloadProgress }
+                    : {})}
+              />
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+                <span role="status" aria-live="polite" className="truncate">
+                  {updaterStatus === 'installing' || updaterStatus === 'ready'
+                    ? 'Restarting Spot with your library intact...'
+                    : totalBytes > 0
+                      ? `${formatUpdateBytes(downloadedBytes)} / ${formatUpdateBytes(totalBytes)}`
+                      : 'Downloading signed update package...'}
+                </span>
+                {skipVisibleForSlowDownload && (
+                  <button
+                    type="button"
+                    onClick={skipBootAutoUpdate}
+                    className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] underline shrink-0 cursor-pointer"
+                  >
+                    Skip
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2.5">
+              <p className="text-[11px] text-[var(--danger)] leading-relaxed">
+                {errorMessage || 'Update download could not be completed.'}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={skipBootAutoUpdate}
+                  className="glass-btn px-3 py-1.5 rounded-[var(--radius-pill)] text-[11px] font-medium cursor-pointer"
+                >
+                  Skip &amp; Continue
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void retryBootAutoUpdate()}
+                  className="px-3 py-1.5 rounded-[var(--radius-pill)] bg-[var(--accent)] text-[var(--accent-foreground)] text-[11px] font-semibold cursor-pointer hover:bg-[var(--accent-hover)]"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          )}
+        </motion.div>
+      )}
     </motion.div>
   );
 };

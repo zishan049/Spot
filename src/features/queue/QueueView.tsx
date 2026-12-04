@@ -6,6 +6,7 @@ import { TrackArtwork } from '../../components/library/TrackArtwork';
 import { AudioFormatBadge } from '../../components/badges/AudioFormatBadge';
 import { SwipeRow } from '../../components/ui/SwipeRow';
 import { FuseButton } from '../../components/ui/FuseButton';
+import { FavoriteHeartButton } from '../../components/ui/FavoriteHeartButton';
 
 function formatTime(ms?: number | null): string {
   if (!ms || ms <= 0) return '0:00';
@@ -116,6 +117,12 @@ export const QueueView: React.FC = () => {
               </span>
             )}
             <AudioFormatBadge audio={track.audio} size="xs" />
+            <FavoriteHeartButton
+              trackId={track.id}
+              title={track.title}
+              isFavorite={track.isFavorite}
+              size="sm"
+            />
             {opts?.reorderable && (
               <>
                 <button
@@ -249,22 +256,32 @@ export const QueueView: React.FC = () => {
           <h3 className="font-display text-lg font-bold">Recently Played</h3>
           <div className="glass-card divide-y divide-[var(--border-subtle)]">
             {history.slice(0, 15).map((item) => (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                onClick={() => void playTrack(item.track)}
-                className="w-full px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--bg-hover)] text-left cursor-pointer transition-colors"
+                className="w-full px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--bg-hover)] transition-colors"
               >
-                <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => void playTrack(item.track)}
+                  className="min-w-0 flex-1 text-left cursor-pointer"
+                >
                   <div className="text-sm font-medium truncate">{item.track.title}</div>
                   <div className="text-xs text-[var(--text-secondary)] truncate">
                     {item.track.artist}
                   </div>
+                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <FavoriteHeartButton
+                    trackId={item.track.id}
+                    title={item.track.title}
+                    isFavorite={item.track.isFavorite}
+                    size="xs"
+                  />
+                  <span className="text-[11px] font-mono-tech text-[var(--text-muted)]">
+                    {item.playedAt}
+                  </span>
                 </div>
-                <span className="text-[11px] font-mono-tech text-[var(--text-muted)] shrink-0">
-                  {item.playedAt}
-                </span>
-              </button>
+              </div>
             ))}
           </div>
         </section>

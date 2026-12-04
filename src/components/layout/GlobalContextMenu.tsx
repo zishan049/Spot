@@ -26,9 +26,16 @@ import {
 } from '../ui/ContextMenu';
 
 export const GlobalContextMenu: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { navigate, openLibraryBranch, openSearch, toggleRightPanel } = useAppStore();
-  const { rescanAll, sources } = useLibraryStore();
-  const { settings, toggleTheme, toggleNavLayout } = useSettingsStore();
+  const navigate = useAppStore((s) => s.navigate);
+  const openLibraryBranch = useAppStore((s) => s.openLibraryBranch);
+  const openSearch = useAppStore((s) => s.openSearch);
+  const toggleRightPanel = useAppStore((s) => s.toggleRightPanel);
+  const rescanAll = useLibraryStore((s) => s.rescanAll);
+  const hasSources = useLibraryStore((s) => s.sources.length > 0);
+  const theme = useSettingsStore((s) => s.settings.theme);
+  const navLayout = useSettingsStore((s) => s.settings.navLayout);
+  const toggleTheme = useSettingsStore((s) => s.toggleTheme);
+  const toggleNavLayout = useSettingsStore((s) => s.toggleNavLayout);
 
   return (
     <ContextMenu>
@@ -73,7 +80,7 @@ export const GlobalContextMenu: React.FC<{ children: React.ReactNode }> = ({ chi
           <span>Smart Sort</span>
           <ContextMenuShortcut>Alt+5</ContextMenuShortcut>
         </ContextMenuItem>
-        {sources.length > 0 && (
+        {hasSources && (
           <ContextMenuItem onSelect={() => void rescanAll()}>
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Rescan Folders</span>
@@ -84,12 +91,12 @@ export const GlobalContextMenu: React.FC<{ children: React.ReactNode }> = ({ chi
 
         <ContextMenuItem onSelect={() => void toggleTheme()}>
           <Palette className="w-3.5 h-3.5 text-[var(--accent)]" />
-          <span>Switch to {settings.theme === 'music' ? 'Spot Studio' : 'Spot Music'}</span>
+          <span>Switch to {theme === 'music' ? 'Spot Studio' : 'Spot Music'}</span>
           <ContextMenuShortcut>T</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => void toggleNavLayout()}>
           <PanelLeft className="w-3.5 h-3.5" />
-          <span>{settings.navLayout === 'sidebar' ? 'Use Floating Navbar' : 'Use Sidebar'}</span>
+          <span>{navLayout === 'sidebar' ? 'Use Floating Navbar' : 'Use Sidebar'}</span>
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => navigate('settings')}>
           <Settings className="w-3.5 h-3.5" />

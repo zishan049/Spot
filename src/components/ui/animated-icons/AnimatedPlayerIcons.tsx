@@ -172,7 +172,11 @@ export const AnimatedHeart: React.FC<{
     aria-hidden="true"
     animate={filled ? { scale: [1, 1.28, 1] } : { scale: 1 }}
     whileTap={{ scale: 0.82 }}
-    transition={SPRING}
+    transition={
+      filled
+        ? { duration: 0.34, times: [0, 0.45, 1], ease: [0.22, 1, 0.36, 1] }
+        : SPRING
+    }
   >
     <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
   </motion.svg>

@@ -28,9 +28,20 @@ import { ErrorBanner } from '../../components/feedback/ErrorBanner';
 import { RubberSegment } from '../../components/ui/RubberSegment';
 import { GlideSelect } from '../../components/ui/GlideSelect';
 import { SpotCheckbox } from '../../components/ui/SpotCheckbox';
+import { FavoriteHeartButton } from '../../components/ui/FavoriteHeartButton';
 import { RadialCommandRing } from '../../components/ui/RadialCommandRing';
 import { QueueView } from '../queue/QueueView';
 import { CollectionBranchedPanel, type CollectionKind } from './AlbumBranchedPanel';
+import {
+  chunkIntoRows,
+  formatTrackDuration as formatDuration,
+  GridTileArtwork,
+  LibraryTrackGrid,
+  resolveAutoFillColumns,
+  resolveLibraryScrollElement as resolveLibraryScrollEl,
+  useProgressiveReady,
+  VIRTUALIZE_TRACK_THRESHOLD,
+} from './LibraryGrid';
 import {
   TrackContextMenu,
   type ContextMenuState,
@@ -39,20 +50,7 @@ import type { ArtistSummary, TrackRow } from '../../types';
 
 type LayoutMode = 'list' | 'grid';
 
-function formatDuration(ms?: number | null): string {
-  if (!ms || ms <= 0) return '—';
-  const totalSec = Math.floor(ms / 1000);
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-function resolveGridColumns(width: number): number {
-  if (width >= 1024) return 5;
-  if (width >= 768) return 4;
-  if (width >= 640) return 3;
-  return 2;
-}
+const INITIAL_LIST_ROWS = 28;
 
 function resolveArtistGridColumns(width: number): number {
   if (width >= 768) return 3;
@@ -60,107 +58,335 @@ function resolveArtistGridColumns(width: number): number {
   return 1;
 }
 
-function chunkIntoRows<T>(items: T[], cols: number): T[][] {
-  const safeCols = Math.max(1, cols);
-  const rows: T[][] = [];
-  for (let i = 0; i < items.length; i += safeCols) {
-    rows.push(items.slice(i, i + safeCols));
-  }
-  return rows;
-}
-
-interface GridTrackTileProps {
+interface LibraryListRowProps {
   track: TrackRow;
+  start?: number;
+  size: number;
+  density: 'comfortable' | 'compact';
   isCurrent: boolean;
   isPlaying: boolean;
+  isSelected: boolean;
+  onToggleSelect: (id: string) => void;
   onPlayOrToggle: (track: TrackRow, isCurrent: boolean) => void;
-  onInspect: (trackId: string) => void;
-  onContextMenu: (e: React.MouseEvent, track: TrackRow) => void;
-  onHoldStart: (e: React.PointerEvent, track: TrackRow) => void;
-  onHoldCancel: (e?: React.PointerEvent) => void;
+  onToggleFavorite: (trackId: string) => void;
+  onAddToQueue: (track: TrackRow) => void;
+  onOpenContextMenu: (x: number, y: number, track: TrackRow) => void;
 }
 
-const LibraryGridCard: React.FC<GridTrackTileProps> = memo(({
+const LibraryListRow: React.FC<LibraryListRowProps> = memo(({
   track,
+  start,
+  size,
+  density,
   isCurrent,
   isPlaying,
+  isSelected,
+  onToggleSelect,
   onPlayOrToggle,
-  onInspect,
-  onContextMenu,
-  onHoldStart,
-  onHoldCancel,
+  onToggleFavorite,
+  onAddToQueue,
+  onOpenContextMenu,
 }) => {
-  const tilePlaying = isCurrent && isPlaying;
+  const isUnavailable = track.availability !== 'available';
+  const rowPlaying = isCurrent && isPlaying;
+  const rowStyle: React.CSSProperties =
+    start !== undefined
+      ? {
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '100%',
+          height: `${size}px`,
+          transform: `translateY(${start}px)`,
+        }
+      : {
+          height: `${size}px`,
+        };
+
   return (
     <div
-      data-grid-track-id={track.id}
-      onContextMenu={(e) => onContextMenu(e, track)}
-      onPointerDown={(e) => onHoldStart(e, track)}
-      onPointerMove={onHoldCancel}
-      onPointerUp={() => onHoldCancel()}
-      onPointerCancel={() => onHoldCancel()}
-      className={`library-tile p-3 space-y-2.5 select-none ${
-        isCurrent ? 'border-[var(--accent)]/60 bg-[var(--bg-active)]/40' : ''
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onOpenContextMenu(e.clientX, e.clientY, track);
+      }}
+      style={rowStyle}
+      className={`px-4 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] transition-colors ${
+        isCurrent ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
       }`}
     >
-      <div className="relative group">
-        <TrackArtwork
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        <SpotCheckbox
+          checked={isSelected}
+          onChange={() => onToggleSelect(track.id)}
+          ariaLabel={`Select ${track.title}`}
+        />
+
+        {/* Track Artwork with Overlay Play/Pause Trigger */}
+        <div className="relative group/art shrink-0">
+          <TrackArtwork
+            trackId={track.id}
+            hasArtwork={track.hasArtwork}
+            alt={track.album}
+            sizeClass={density === 'compact' ? 'w-8 h-8' : 'w-10 h-10'}
+          />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlayOrToggle(track, isCurrent);
+            }}
+            aria-label={rowPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+            title={rowPlaying ? 'Pause' : 'Play'}
+            className={`absolute inset-0 rounded-[var(--radius-sm)] bg-black/55 text-white flex items-center justify-center transition-opacity duration-150 cursor-pointer ${
+              rowPlaying
+                ? 'opacity-100'
+                : 'opacity-0 group-hover/art:opacity-100 focus:opacity-100'
+            }`}
+          >
+            {rowPlaying ? (
+              <Pause className="w-3.5 h-3.5 fill-current" />
+            ) : (
+              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+            )}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onPlayOrToggle(track, isCurrent)}
+          className="min-w-0 flex-1 text-left cursor-pointer"
+        >
+          <div className="text-sm font-medium truncate flex items-center gap-1.5">
+            <span className={isUnavailable ? 'opacity-60' : ''}>{track.title}</span>
+            {isUnavailable && (
+              <span
+                title={track.lastError ?? 'File unavailable'}
+                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)]"
+              >
+                <AlertTriangle className="w-3 h-3" />
+                {track.availability.replace('_', ' ')}
+              </span>
+            )}
+          </div>
+          <div className="text-xs text-[var(--text-secondary)] truncate">
+            {track.artist} • {track.album}
+          </div>
+        </button>
+      </div>
+
+      {/* Reduced Row Controls (Badge, Duration, Favorite, Queue, More Menu) */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <AudioFormatBadge audio={track.audio} size="xs" />
+        <span className="text-xs font-mono-tech text-[var(--text-muted)] w-11 text-right">
+          {formatDuration(track.audio.durationMs)}
+        </span>
+        <FavoriteHeartButton
           trackId={track.id}
-          hasArtwork={track.hasArtwork}
-          alt={track.album}
-          sizeClass="w-full aspect-square"
+          title={track.title}
+          isFavorite={track.isFavorite}
+          onToggle={onToggleFavorite}
+          size="sm"
         />
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onPlayOrToggle(track, isCurrent);
-          }}
-          aria-label={tilePlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-          className={`absolute bottom-2 left-2 w-8 h-8 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] flex items-center justify-center transition-opacity cursor-pointer ${
-            isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-          }`}
+          onClick={() => onAddToQueue(track)}
+          title="Add to Queue"
+          aria-label={`Queue ${track.title}`}
+          className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
         >
-          {tilePlaying ? (
-            <Pause className="w-4 h-4" />
-          ) : (
-            <Play className="w-4 h-4 ml-0.5" />
-          )}
+          <ListPlus className="w-3.5 h-3.5" />
         </button>
-        <div className="absolute bottom-2 right-2 pointer-events-none">
-          <AudioFormatBadge audio={track.audio} size="sm" variant="overlay" />
-        </div>
-      </div>
-      <div className="min-w-0">
-        <div className="text-sm font-semibold truncate">{track.title}</div>
-        <div className="text-xs text-[var(--text-secondary)] truncate">{track.artist}</div>
-      </div>
-      <div className="flex items-center justify-between text-xs">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onInspect(track.id);
+            const rect = e.currentTarget.getBoundingClientRect();
+            onOpenContextMenu(rect.right - 220, rect.bottom + 6, track);
           }}
-          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          title="More actions"
+          aria-label={`Actions menu for ${track.title}`}
+          className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
         >
-          Details
+          <MoreHorizontal className="w-3.5 h-3.5" />
         </button>
-        <span className="font-mono-tech text-[var(--text-muted)]">
-          {formatDuration(track.audio.durationMs)}
-        </span>
       </div>
     </div>
   );
 });
 
-LibraryGridCard.displayName = 'LibraryGridCard';
+LibraryListRow.displayName = 'LibraryListRow';
+
+interface LibraryTrackListProps {
+  displayedTracks: TrackRow[];
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  layoutKey: string;
+  density: 'comfortable' | 'compact';
+  currentTrackId: string | null;
+  isPlaying: boolean;
+  selectedIds: Set<string>;
+  onToggleSelect: (id: string) => void;
+  onPlayOrToggle: (track: TrackRow, isCurrent: boolean) => void;
+  onToggleFavorite: (trackId: string) => void;
+  onAddToQueue: (track: TrackRow) => void;
+  onOpenContextMenu: (x: number, y: number, track: TrackRow) => void;
+}
+
+const VirtualizedLibraryList: React.FC<LibraryTrackListProps> = memo(({
+  displayedTracks,
+  scrollContainerRef,
+  layoutKey,
+  density,
+  currentTrackId,
+  isPlaying,
+  selectedIds,
+  onToggleSelect,
+  onPlayOrToggle,
+  onToggleFavorite,
+  onAddToQueue,
+  onOpenContextMenu,
+}) => {
+  const listParentRef = useRef<HTMLDivElement>(null);
+  const [listScrollMargin, setListScrollMargin] = useState(0);
+  const rowHeight = density === 'compact' ? 46 : 58;
+
+  useLayoutEffect(() => {
+    const el = listParentRef.current;
+    const scroller = scrollContainerRef.current;
+    if (el) {
+      setListScrollMargin(scroller ? el.offsetTop - scroller.offsetTop : el.offsetTop);
+    }
+  }, [scrollContainerRef, displayedTracks.length, layoutKey, density]);
+
+  const getScrollElement = useCallback(
+    () => resolveLibraryScrollEl(scrollContainerRef, listParentRef.current),
+    [scrollContainerRef]
+  );
+
+  const listVirtualizer = useVirtualizer({
+    count: displayedTracks.length,
+    getScrollElement,
+    estimateSize: () => rowHeight,
+    scrollMargin: listScrollMargin,
+    initialRect: { width: 800, height: 600 },
+    overscan: 8,
+    useFlushSync: false,
+  });
+
+  const virtualItems = listVirtualizer.getVirtualItems();
+  const itemsToRender =
+    virtualItems.length > 0
+      ? virtualItems.map((vRow) => ({
+          track: displayedTracks[vRow.index],
+          start: vRow.start - listScrollMargin,
+          size: vRow.size,
+        }))
+      : displayedTracks.slice(0, 25).map((track, idx) => ({
+          track,
+          start: idx * rowHeight,
+          size: rowHeight,
+        }));
+
+  return (
+    <div
+      ref={listParentRef}
+      className="bg-[var(--bg-surface)] border border-[var(--glass-border)] rounded-[var(--radius-lg)] overflow-hidden"
+    >
+      <div
+        style={{
+          height: `${listVirtualizer.getTotalSize()}px`,
+          width: '100%',
+          position: 'relative',
+        }}
+      >
+        {itemsToRender.map(({ track, start, size }) => {
+          if (!track) return null;
+          const isCurrent = currentTrackId === track.id;
+          return (
+            <LibraryListRow
+              key={track.id}
+              track={track}
+              start={start}
+              size={size}
+              density={density}
+              isCurrent={isCurrent}
+              isPlaying={isCurrent && isPlaying}
+              isSelected={selectedIds.has(track.id)}
+              onToggleSelect={onToggleSelect}
+              onPlayOrToggle={onPlayOrToggle}
+              onToggleFavorite={onToggleFavorite}
+              onAddToQueue={onAddToQueue}
+              onOpenContextMenu={onOpenContextMenu}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
+VirtualizedLibraryList.displayName = 'VirtualizedLibraryList';
+
+const LibraryTrackList: React.FC<LibraryTrackListProps> = memo((props) => {
+  const {
+    displayedTracks,
+    density,
+    currentTrackId,
+    isPlaying,
+    selectedIds,
+    onToggleSelect,
+    onPlayOrToggle,
+    onToggleFavorite,
+    onAddToQueue,
+    onOpenContextMenu,
+  } = props;
+
+  const renderAllRows = useProgressiveReady(
+    displayedTracks.length <= VIRTUALIZE_TRACK_THRESHOLD &&
+      displayedTracks.length > INITIAL_LIST_ROWS
+  );
+
+  if (displayedTracks.length > VIRTUALIZE_TRACK_THRESHOLD) {
+    return <VirtualizedLibraryList {...props} />;
+  }
+
+  const rowHeight = density === 'compact' ? 46 : 58;
+  const visibleTracks = renderAllRows
+    ? displayedTracks
+    : displayedTracks.slice(0, INITIAL_LIST_ROWS);
+
+  return (
+    <div className="bg-[var(--bg-surface)] border border-[var(--glass-border)] rounded-[var(--radius-lg)] overflow-hidden">
+      {visibleTracks.map((track) => {
+        const isCurrent = currentTrackId === track.id;
+        return (
+          <LibraryListRow
+            key={track.id}
+            track={track}
+            size={rowHeight}
+            density={density}
+            isCurrent={isCurrent}
+            isPlaying={isCurrent && isPlaying}
+            isSelected={selectedIds.has(track.id)}
+            onToggleSelect={onToggleSelect}
+            onPlayOrToggle={onPlayOrToggle}
+            onToggleFavorite={onToggleFavorite}
+            onAddToQueue={onAddToQueue}
+            onOpenContextMenu={onOpenContextMenu}
+          />
+        );
+      })}
+    </div>
+  );
+});
+
+LibraryTrackList.displayName = 'LibraryTrackList';
 
 export const LibraryView: React.FC = () => {
   const openTrackDetails = useAppStore((s) => s.openTrackDetails);
   const navigate = useAppStore((s) => s.navigate);
   const tab = useAppStore((s) => s.libraryTab);
   const setTab = useAppStore((s) => s.setLibraryTab);
+  const miniPlayerOverride = useAppStore((s) => s.miniPlayerOverride);
 
   // Fine-grained selectors prevent 168x cascade re-renders when artworkUrls or playback position update
   const tracks = useLibraryStore((s) => s.tracks);
@@ -179,7 +405,16 @@ export const LibraryView: React.FC = () => {
   const togglePlayPause = usePlaybackStore((s) => s.togglePlayPause);
   const addToQueue = usePlaybackStore((s) => s.addToQueue);
   const currentTrackId = usePlaybackStore((s) => s.currentTrack?.id ?? null);
-  const isPlaying = usePlaybackStore((s) => s.status.state === 'playing');
+  const playbackState = usePlaybackStore((s) => s.status.state);
+  const isPlaying = playbackState === 'playing';
+  const hasActivePlayback =
+    Boolean(currentTrackId) && playbackState !== 'idle' && playbackState !== 'completed';
+  const isMiniPlayerVisible =
+    miniPlayerOverride === 'shown'
+      ? true
+      : miniPlayerOverride === 'hidden'
+        ? false
+        : hasActivePlayback;
   const queue = usePlaybackStore((s) => s.queue);
   const statusQueueIndex = usePlaybackStore((s) => s.status.queueIndex);
   const explicitQueueIndices = usePlaybackStore((s) => s.status.explicitQueueIndices);
@@ -244,13 +479,9 @@ export const LibraryView: React.FC = () => {
     | null
   >(null);
 
-  const listParentRef = useRef<HTMLDivElement>(null);
-  const gridParentRef = useRef<HTMLDivElement>(null);
+  const libraryScrollRef = useRef<HTMLDivElement>(null);
   const albumsParentRef = useRef<HTMLDivElement>(null);
   const artistsParentRef = useRef<HTMLDivElement>(null);
-  const [listScrollMargin, setListScrollMargin] = useState(0);
-  const [gridScrollMargin, setGridScrollMargin] = useState(0);
-  const [gridCols, setGridCols] = useState(5);
   const holdTimerRef = useRef<number | null>(null);
   const holdStartPosRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -272,10 +503,17 @@ export const LibraryView: React.FC = () => {
     return list;
   }, [tracks, tab, formatFilter]);
 
-  const favoriteCount = useMemo(() => tracks.filter((t) => t.isFavorite).length, [tracks]);
+  const favoriteCount = useMemo(() => {
+    let count = 0;
+    for (const track of tracks) {
+      if (track.isFavorite) count += 1;
+    }
+    return count;
+  }, [tracks]);
 
   const tracksByAlbum = useMemo(() => {
     const map = new Map<string, TrackRow[]>();
+    if (tab !== 'albums') return map;
     for (const track of tracks) {
       const existing = map.get(track.album);
       if (existing) existing.push(track);
@@ -291,12 +529,16 @@ export const LibraryView: React.FC = () => {
       );
     }
     return map;
-  }, [tracks]);
+  }, [tracks, tab]);
 
-  const albumRows = useMemo(() => chunkIntoRows(albums, albumCols), [albums, albumCols]);
+  const albumRows = useMemo(
+    () => (tab === 'albums' ? chunkIntoRows(albums, albumCols) : []),
+    [albums, albumCols, tab]
+  );
 
   const tracksByArtist = useMemo(() => {
     const map = new Map<string, TrackRow[]>();
+    if (tab !== 'artists') return map;
     for (const track of tracks) {
       const existing = map.get(track.artist);
       if (existing) existing.push(track);
@@ -313,9 +555,12 @@ export const LibraryView: React.FC = () => {
       );
     }
     return map;
-  }, [tracks]);
+  }, [tracks, tab]);
 
-  const artistRows = useMemo(() => chunkIntoRows(artists, artistCols), [artists, artistCols]);
+  const artistRows = useMemo(
+    () => (tab === 'artists' ? chunkIntoRows(artists, artistCols) : []),
+    [artists, artistCols, tab]
+  );
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -457,30 +702,48 @@ export const LibraryView: React.FC = () => {
     setContextMenu({ x: e.clientX, y: e.clientY, track });
   }, []);
 
-  const handlePlayOrToggle = useCallback(
-    (track: TrackRow, isCurrent: boolean, contextList: TrackRow[] = displayedTracks) => {
-      if (isCurrent) void togglePlayPause();
-      else void playTrack(track, buildContextQueueFromTrack(contextList, track));
+  const handleOpenListContextMenu = useCallback(
+    (x: number, y: number, track: TrackRow) => {
+      setContextMenu({ x, y, track });
     },
-    [displayedTracks, playTrack, togglePlayPause]
+    []
   );
 
-  // Track responsive grid column count & scroll offsets for both virtualizers
+  const handleToggleFavoriteTrack = useCallback(
+    (trackId: string) => {
+      void toggleFavorite(trackId);
+    },
+    [toggleFavorite]
+  );
+
+  const handleQueueTrack = useCallback(
+    (track: TrackRow) => {
+      void addToQueue(track, false);
+    },
+    [addToQueue]
+  );
+
+  const handlePlayOrToggle = useCallback(
+    (track: TrackRow, isCurrent: boolean, contextList?: TrackRow[]) => {
+      if (isCurrent) void togglePlayPause();
+      else if (contextList) {
+        void playTrack(track, buildContextQueueFromTrack(contextList, track));
+      } else {
+        void playTrack(track);
+      }
+    },
+    [playTrack, togglePlayPause]
+  );
+
+  // Track responsive album/artist grid column count
   useLayoutEffect(() => {
-    if (listParentRef.current) {
-      setListScrollMargin(listParentRef.current.offsetTop);
-    }
-    if (gridParentRef.current) {
-      setGridScrollMargin(gridParentRef.current.offsetTop);
-      setGridCols(resolveGridColumns(gridParentRef.current.clientWidth || 1024));
-    }
     if (albumsParentRef.current) {
-      setAlbumCols(resolveGridColumns(albumsParentRef.current.clientWidth || 1024));
+      setAlbumCols(resolveAutoFillColumns(albumsParentRef.current.clientWidth || 1040));
     }
     if (artistsParentRef.current) {
-      setArtistCols(resolveArtistGridColumns(artistsParentRef.current.clientWidth || 1024));
+      setArtistCols(resolveArtistGridColumns(artistsParentRef.current.clientWidth || 1040));
     }
-  }, [layout, tab, displayedTracks.length, albums.length, artists.length, selectedIds.size, confirmRemoveTrackId]);
+  }, [tab, albums.length, artists.length]);
 
   useEffect(() => {
     if (tab !== 'albums' && tab !== 'artists') {
@@ -494,59 +757,24 @@ export const LibraryView: React.FC = () => {
         ? albumsParentRef.current
         : tab === 'artists'
           ? artistsParentRef.current
-          : gridParentRef.current;
+          : null;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect.width;
       if (!w) return;
-      if (tab === 'albums') setAlbumCols(resolveGridColumns(w));
+      if (tab === 'albums') setAlbumCols(resolveAutoFillColumns(w));
       else if (tab === 'artists') setArtistCols(resolveArtistGridColumns(w));
-      else setGridCols(resolveGridColumns(w));
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [layout, tab, albums.length, artists.length]);
-
-  const rowHeight = density === 'compact' ? 46 : 58;
-  const gridRowCount = Math.ceil(displayedTracks.length / gridCols);
-  const estGridCardHeight = useMemo(() => {
-    const containerW = gridParentRef.current?.clientWidth || 1040;
-    const tileW = Math.max(120, (containerW - (gridCols - 1) * 16) / gridCols);
-    // Square artwork + tile padding (24px) + title/artist (~36px) + footer (~24px) + row gap (16px)
-    return Math.round(tileW + 96);
-  }, [gridCols]);
-
-  const getMainScrollEl = useCallback(
-    () =>
-      (listParentRef.current?.closest('main') as HTMLElement | null) ??
-      (gridParentRef.current?.closest('main') as HTMLElement | null) ??
-      document.getElementById('spot-main-scroll'),
-    []
-  );
-
-  const listVirtualizer = useVirtualizer({
-    count: layout === 'list' ? displayedTracks.length : 0,
-    getScrollElement: getMainScrollEl,
-    estimateSize: () => rowHeight,
-    scrollMargin: listScrollMargin,
-    initialRect: { width: 800, height: 600 },
-    overscan: 10,
-  });
-
-  const gridVirtualizer = useVirtualizer({
-    count: layout === 'grid' ? gridRowCount : 0,
-    getScrollElement: getMainScrollEl,
-    estimateSize: () => estGridCardHeight,
-    scrollMargin: gridScrollMargin,
-    initialRect: { width: 1040, height: 650 },
-    overscan: 3,
-  });
+  }, [tab, albums.length, artists.length]);
 
   const isTrackTab = tab === 'tracks' || tab === 'favorites' || tab === 'unavailable';
+  const trackLayoutKey = `${tab}-${selectedIds.size > 0 ? 1 : 0}-${confirmRemoveTrackId ? 1 : 0}-${batchError ? 1 : 0}-${error ? 1 : 0}`;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="sticky top-0 z-20 -mx-2 px-3 py-2 glass-card rounded-[var(--radius-lg)] flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col flex-1 min-h-0 gap-3">
+      <div className="shrink-0 -mx-2 px-3 py-2 bg-[var(--bg-surface)] border border-[var(--glass-border)] rounded-[var(--radius-lg)] flex flex-wrap items-center justify-between gap-3">
         <RubberSegment<LibraryTab>
           ariaLabel="Library views"
           size="sm"
@@ -603,12 +831,12 @@ export const LibraryView: React.FC = () => {
                 onClick={() =>
                   void setFilter({ order: filter.order === 'desc' ? 'asc' : 'desc' })
                 }
-                className="glass-btn px-3 py-1.5 rounded-full text-xs uppercase font-mono-tech cursor-pointer"
+                className="glass-chip px-3 py-1.5 rounded-full text-xs uppercase font-mono-tech cursor-pointer"
               >
                 {filter.order ?? 'asc'}
               </button>
 
-              <div className="flex rounded-full glass-pill p-0.5">
+              <div className="flex rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-0.5">
                 <button
                   type="button"
                   onClick={() => setLayout('list')}
@@ -651,7 +879,7 @@ export const LibraryView: React.FC = () => {
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors disabled:opacity-40 ${
                   isBatchTranscribing
                     ? 'bg-[var(--accent-soft)] border border-[var(--accent)]/50 text-[var(--accent)]'
-                    : 'glass-btn text-[var(--text-primary)]'
+                    : 'glass-chip text-[var(--text-primary)]'
                 }`}
               >
                 <Mic
@@ -671,6 +899,15 @@ export const LibraryView: React.FC = () => {
           )}
         </div>
       </div>
+
+      <div
+        id="spot-library-scroll"
+        ref={libraryScrollRef}
+        style={{ scrollbarGutter: 'stable', willChange: 'scroll-position' }}
+        className={`flex-1 min-h-0 overflow-y-auto space-y-4 pr-0.5 ${
+          isMiniPlayerVisible ? 'pb-32' : 'pb-12'
+        }`}
+      >
 
       {batchError && (
         <div className="rounded-[var(--radius-md)] border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-4 py-2 text-xs text-[var(--danger)] shrink-0">
@@ -747,6 +984,7 @@ export const LibraryView: React.FC = () => {
         </div>
       )}
 
+      <div className="spot-library-stage">
       {isLoading ? (
         <div className="p-8 text-sm text-[var(--text-secondary)]">Loading local library...</div>
       ) : tab === 'queue' ? (
@@ -757,7 +995,7 @@ export const LibraryView: React.FC = () => {
             No albums indexed yet. Add folders in Song Space.
           </div>
         ) : (
-          <div ref={albumsParentRef} className="space-y-4">
+          <div ref={albumsParentRef} className="space-y-6 p-[3px]">
             {albumRows.map((rowAlbums, rowIdx) => {
               const expandedAlbum =
                 rowAlbums.find((alb) => alb.album === expandedAlbumKey) ?? null;
@@ -778,25 +1016,10 @@ export const LibraryView: React.FC = () => {
                       const albumPlaying = albumHasCurrent && isPlaying;
 
                       return (
-                        <div
+                        <article
                           key={`${alb.album}-${alb.representativeTrackId}`}
-                          role="button"
-                          tabIndex={0}
-                          aria-expanded={isExpanded}
-                          aria-label={`Album ${alb.album} by ${alb.artist}`}
-                          onClick={() =>
-                            setExpandedAlbumKey((prev) =>
-                              prev === alb.album ? null : alb.album
-                            )
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setExpandedAlbumKey((prev) =>
-                                prev === alb.album ? null : alb.album
-                              );
-                            }
-                          }}
+                          data-active={isExpanded || albumHasCurrent || undefined}
+                          data-playing={albumPlaying || undefined}
                           onContextMenu={(e) =>
                             openCollectionRadialMenu(e, 'album', alb.album, alb.album, albTracks)
                           }
@@ -816,17 +1039,25 @@ export const LibraryView: React.FC = () => {
                           onPointerMove={handleGridHoldCancel}
                           onPointerUp={() => handleGridHoldCancel()}
                           onPointerCancel={() => handleGridHoldCancel()}
-                          className={`library-tile p-3 space-y-2.5 text-left cursor-pointer select-none ${
-                            isExpanded || albumHasCurrent
-                              ? 'border-[var(--accent)]/65 bg-[var(--bg-active)]/35'
-                              : ''
-                          }`}
+                          className="spot-grid-tile"
                         >
-                          <div className="relative group">
-                            <TrackArtwork
+                          <div className="spot-grid-media">
+                            <GridTileArtwork
                               trackId={alb.representativeTrackId}
-                              alt={alb.album}
-                              sizeClass="w-full aspect-square"
+                              hasArtwork={alb.hasArtwork ?? albTracks.some((t) => t.hasArtwork)}
+                              label={alb.album}
+                              eager={rowIdx < 4}
+                            />
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              aria-label={`Album ${alb.album} by ${alb.artist}`}
+                              onClick={() =>
+                                setExpandedAlbumKey((prev) =>
+                                  prev === alb.album ? null : alb.album
+                                )
+                              }
+                              className="spot-grid-hit"
                             />
                             <button
                               type="button"
@@ -837,13 +1068,13 @@ export const LibraryView: React.FC = () => {
                               }}
                               aria-label={`Play album ${alb.album}`}
                               title={`Play album ${alb.album}`}
-                              className={`absolute bottom-2 left-2 w-8 h-8 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] flex items-center justify-center transition-opacity cursor-pointer disabled:opacity-40 ${
-                                albumPlaying
-                                  ? 'opacity-100'
-                                  : 'opacity-0 group-hover:opacity-100'
-                              }`}
+                              className="spot-grid-play-btn disabled:opacity-40"
                             >
-                              <Play className="w-4 h-4 ml-0.5 fill-current" />
+                              {albumPlaying ? (
+                                <Pause className="w-4 h-4 fill-current" />
+                              ) : (
+                                <Play className="w-4 h-4 ml-0.5 fill-current" />
+                              )}
                             </button>
                             <button
                               type="button"
@@ -852,18 +1083,23 @@ export const LibraryView: React.FC = () => {
                               }
                               aria-label={`Circular actions menu for album ${alb.album}`}
                               title="Open Circular Menu"
-                              className="absolute bottom-2 right-2 w-7 h-7 rounded-full glass-pill text-[var(--text-primary)] flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                              className="spot-grid-action-btn"
                             >
                               <MoreHorizontal className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                          <div>
-                            <div className="text-sm font-semibold truncate">{alb.album}</div>
-                            <div className="text-xs text-[var(--text-secondary)] truncate">
-                              {alb.artist} • {alb.trackCount} tracks
-                            </div>
+                          <div className="spot-grid-title" title={alb.album}>
+                            {alb.album}
                           </div>
-                        </div>
+                          <div className="spot-grid-meta">
+                            <span className="spot-grid-artist" title={alb.artist}>
+                              {alb.artist}
+                            </span>
+                            <span className="spot-grid-duration">
+                              {alb.trackCount} {alb.trackCount === 1 ? 'track' : 'tracks'}
+                            </span>
+                          </div>
+                        </article>
                       );
                     })}
                   </div>
@@ -885,6 +1121,7 @@ export const LibraryView: React.FC = () => {
                         onPlayOrToggleTrack={(track) =>
                           handlePlayOrToggle(track, currentTrackId === track.id, expandedTracks)
                         }
+                        onToggleFavorite={handleToggleFavoriteTrack}
                         onOpenCollectionRadialMenu={(e) =>
                           openCollectionRadialMenu(
                             e,
@@ -946,25 +1183,9 @@ export const LibraryView: React.FC = () => {
                       const artistPlaying = artistHasCurrent && isPlaying;
 
                       return (
-                        <div
+                        <article
                           key={art.artist}
-                          role="button"
-                          tabIndex={0}
-                          aria-expanded={isExpanded}
-                          aria-label={`Artist ${art.artist}`}
-                          onClick={() =>
-                            setExpandedArtistKey((prev) =>
-                              prev === art.artist ? null : art.artist
-                            )
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setExpandedArtistKey((prev) =>
-                                prev === art.artist ? null : art.artist
-                              );
-                            }
-                          }}
+                          data-active={isExpanded || artistHasCurrent || undefined}
                           onContextMenu={(e) =>
                             openCollectionRadialMenu(
                               e,
@@ -990,25 +1211,36 @@ export const LibraryView: React.FC = () => {
                           onPointerMove={handleGridHoldCancel}
                           onPointerUp={() => handleGridHoldCancel()}
                           onPointerCancel={() => handleGridHoldCancel()}
-                          className={`library-tile group p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none ${
-                            isExpanded || artistHasCurrent
-                              ? 'border-[var(--accent)]/65 bg-[var(--bg-active)]/35'
-                              : ''
-                          }`}
+                          className="spot-artist-tile group select-none"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <TrackArtwork
-                              trackId={art.representativeTrackId}
-                              alt={art.artist}
-                              sizeClass="w-11 h-11 rounded-full"
-                            />
-                            <div className="min-w-0">
-                              <div className="font-semibold text-sm truncate">{art.artist}</div>
-                              <div className="text-xs text-[var(--text-secondary)]">
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            aria-label={`Artist ${art.artist}`}
+                            onClick={() =>
+                              setExpandedArtistKey((prev) =>
+                                prev === art.artist ? null : art.artist
+                              )
+                            }
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none"
+                          >
+                            <span className="block w-11 h-11 rounded-full overflow-clip bg-[var(--bg-elevated)] outline outline-1 -outline-offset-1 outline-[var(--border-subtle)] shrink-0">
+                              <GridTileArtwork
+                                trackId={art.representativeTrackId}
+                                hasArtwork={art.hasArtwork ?? artTracks.some((t) => t.hasArtwork)}
+                                label={art.artist}
+                                round
+                              />
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block font-semibold text-sm truncate">
+                                {art.artist}
+                              </span>
+                              <span className="block text-xs text-[var(--text-secondary)]">
                                 {art.albumCount} albums • {art.trackCount} tracks
-                              </div>
-                            </div>
-                          </div>
+                              </span>
+                            </span>
+                          </button>
 
                           <div className="flex items-center gap-1 shrink-0">
                             <button
@@ -1026,7 +1258,11 @@ export const LibraryView: React.FC = () => {
                                   : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
                               }`}
                             >
-                              <Play className="w-3.5 h-3.5 ml-0.5 fill-current" />
+                              {artistPlaying ? (
+                                <Pause className="w-3.5 h-3.5 fill-current" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5 ml-0.5 fill-current" />
+                              )}
                             </button>
                             <button
                               type="button"
@@ -1041,12 +1277,12 @@ export const LibraryView: React.FC = () => {
                               }
                               aria-label={`Circular actions menu for artist ${art.artist}`}
                               title="Open Circular Menu"
-                              className="w-7 h-7 rounded-full glass-pill text-[var(--text-primary)] flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                              className="w-7 h-7 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-default)] text-[var(--text-primary)] flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
                             >
                               <MoreHorizontal className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                        </div>
+                        </article>
                       );
                     })}
                   </div>
@@ -1070,6 +1306,7 @@ export const LibraryView: React.FC = () => {
                         onPlayOrToggleTrack={(track) =>
                           handlePlayOrToggle(track, currentTrackId === track.id, expandedTracks)
                         }
+                        onToggleFavorite={handleToggleFavoriteTrack}
                         onOpenCollectionRadialMenu={(e) =>
                           openCollectionRadialMenu(
                             e,
@@ -1131,225 +1368,37 @@ export const LibraryView: React.FC = () => {
           )}
         </div>
       ) : layout === 'grid' ? (
-        <div ref={gridParentRef}>
-          <div
-            style={{
-              height: `${gridVirtualizer.getTotalSize()}px`,
-              width: '100%',
-              position: 'relative',
-            }}
-          >
-            {(() => {
-              const virtualRows = gridVirtualizer.getVirtualItems();
-              const rowsToRender =
-                virtualRows.length > 0
-                  ? virtualRows.map((vRow) => ({
-                      rowIndex: vRow.index,
-                      start: vRow.start - gridScrollMargin,
-                    }))
-                  : Array.from({ length: Math.min(gridRowCount, 6) }, (_, rowIndex) => ({
-                      rowIndex,
-                      start: rowIndex * estGridCardHeight,
-                    }));
-
-              return rowsToRender.map(({ rowIndex, start }) => {
-                const sliceStart = rowIndex * gridCols;
-                const rowTracks = displayedTracks.slice(sliceStart, sliceStart + gridCols);
-                return (
-                  <div
-                    key={rowIndex}
-                    ref={gridVirtualizer.measureElement}
-                    data-index={rowIndex}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      transform: `translateY(${start}px)`,
-                      gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
-                    }}
-                    className="grid gap-4 pb-4"
-                  >
-                    {rowTracks.map((track) => (
-                      <LibraryGridCard
-                        key={track.id}
-                        track={track}
-                        isCurrent={currentTrackId === track.id}
-                        isPlaying={isPlaying}
-                        onPlayOrToggle={handlePlayOrToggle}
-                        onInspect={openTrackDetails}
-                        onContextMenu={handleGridContextMenu}
-                        onHoldStart={handleGridHoldStart}
-                        onHoldCancel={handleGridHoldCancel}
-                      />
-                    ))}
-                  </div>
-                );
-              });
-            })()}
-          </div>
-        </div>
+        <LibraryTrackGrid
+          displayedTracks={displayedTracks}
+          scrollContainerRef={libraryScrollRef}
+          layoutKey={trackLayoutKey}
+          currentTrackId={currentTrackId}
+          isPlaying={isPlaying}
+          onPlayOrToggle={handlePlayOrToggle}
+          onToggleFavorite={handleToggleFavoriteTrack}
+          onInspect={openTrackDetails}
+          onContextMenu={handleGridContextMenu}
+          onHoldStart={handleGridHoldStart}
+          onHoldCancel={handleGridHoldCancel}
+        />
       ) : (
-        <div
-          ref={listParentRef}
-          className="glass-card rounded-[var(--radius-lg)] overflow-hidden"
-        >
-          <div
-            style={{
-              height: `${listVirtualizer.getTotalSize()}px`,
-              width: '100%',
-              position: 'relative',
-            }}
-          >
-            {(() => {
-              const virtualItems = listVirtualizer.getVirtualItems();
-              const itemsToRender =
-                virtualItems.length > 0
-                  ? virtualItems.map((vRow) => ({
-                      track: displayedTracks[vRow.index],
-                      start: vRow.start - listScrollMargin,
-                      size: vRow.size,
-                    }))
-                  : displayedTracks.slice(0, 25).map((track, idx) => ({
-                      track,
-                      start: idx * rowHeight,
-                      size: rowHeight,
-                    }));
-
-              return itemsToRender.map(({ track, start, size }) => {
-                const isUnavailable = track.availability !== 'available';
-                const isCurrent = currentTrackId === track.id;
-                const isSelected = selectedIds.has(track.id);
-                const rowPlaying = isCurrent && isPlaying;
-
-                return (
-                  <div
-                    key={track.id}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setContextMenu({ x: e.clientX, y: e.clientY, track });
-                    }}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      height: `${size}px`,
-                      transform: `translateY(${start}px)`,
-                    }}
-                    className={`px-4 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] transition-colors ${
-                      isCurrent ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <SpotCheckbox
-                        checked={isSelected}
-                        onChange={() => toggleSelect(track.id)}
-                        ariaLabel={`Select ${track.title}`}
-                      />
-
-                      {/* Track Artwork with Overlay Play/Pause Trigger */}
-                      <div className="relative group/art shrink-0">
-                        <TrackArtwork
-                          trackId={track.id}
-                          hasArtwork={track.hasArtwork}
-                          alt={track.album}
-                          sizeClass={density === 'compact' ? 'w-8 h-8' : 'w-10 h-10'}
-                        />
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handlePlayOrToggle(track, isCurrent);
-                          }}
-                          aria-label={rowPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-                          title={rowPlaying ? 'Pause' : 'Play'}
-                          className={`absolute inset-0 rounded-[var(--radius-sm)] bg-black/55 text-white flex items-center justify-center transition-opacity duration-150 cursor-pointer ${
-                            rowPlaying
-                              ? 'opacity-100'
-                              : 'opacity-0 group-hover/art:opacity-100 focus:opacity-100'
-                          }`}
-                        >
-                          {rowPlaying ? (
-                            <Pause className="w-3.5 h-3.5 fill-current" />
-                          ) : (
-                            <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                          )}
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handlePlayOrToggle(track, isCurrent)}
-                        className="min-w-0 flex-1 text-left cursor-pointer"
-                      >
-                        <div className="text-sm font-medium truncate flex items-center gap-1.5">
-                          <span className={isUnavailable ? 'opacity-60' : ''}>{track.title}</span>
-                          {isUnavailable && (
-                            <span
-                              title={track.lastError ?? 'File unavailable'}
-                              className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)]"
-                            >
-                              <AlertTriangle className="w-3 h-3" />
-                              {track.availability.replace('_', ' ')}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-[var(--text-secondary)] truncate">
-                          {track.artist} • {track.album}
-                        </div>
-                      </button>
-                    </div>
-
-                    {/* Reduced Row Controls (Badge, Duration, Favorite, Queue, More Menu) */}
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <AudioFormatBadge audio={track.audio} size="xs" />
-                      <span className="text-xs font-mono-tech text-[var(--text-muted)] w-11 text-right">
-                        {formatDuration(track.audio.durationMs)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void toggleFavorite(track.id)}
-                        aria-label={`Favorite ${track.title}`}
-                        aria-pressed={track.isFavorite}
-                        className={`p-1.5 rounded-full cursor-pointer transition-colors ${
-                          track.isFavorite
-                            ? 'text-[var(--accent)]'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        <Heart className={`w-3.5 h-3.5 ${track.isFavorite ? 'fill-current' : ''}`} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void addToQueue(track, false)}
-                        title="Add to Queue"
-                        aria-label={`Queue ${track.title}`}
-                        className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
-                      >
-                        <ListPlus className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setContextMenu({ x: rect.right - 220, y: rect.bottom + 6, track });
-                        }}
-                        title="More actions"
-                        aria-label={`Actions menu for ${track.title}`}
-                        className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
-                      >
-                        <MoreHorizontal className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              });
-            })()}
-          </div>
-        </div>
+        <LibraryTrackList
+          displayedTracks={displayedTracks}
+          scrollContainerRef={libraryScrollRef}
+          layoutKey={trackLayoutKey}
+          density={density}
+          currentTrackId={currentTrackId}
+          isPlaying={isPlaying}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
+          onPlayOrToggle={handlePlayOrToggle}
+          onToggleFavorite={handleToggleFavoriteTrack}
+          onAddToQueue={handleQueueTrack}
+          onOpenContextMenu={handleOpenListContextMenu}
+        />
       )}
+      </div>
+      </div>
 
       {/* Single shared RadialCommandRing instance instead of 1 per library card */}
       {radialTarget && (
@@ -1363,7 +1412,7 @@ export const LibraryView: React.FC = () => {
             const t = radialTarget.track;
             setRadialTarget(null);
             if (actionId === 'play') {
-              void playTrack(t, buildContextQueueFromTrack(displayedTracks, t));
+              void playTrack(t);
             }
             else if (actionId === 'next') void addToQueue(t, true);
             else if (actionId === 'fav') void toggleFavorite(t.id);
@@ -1493,7 +1542,7 @@ export const LibraryView: React.FC = () => {
       <TrackContextMenu
         menu={contextMenu}
         onClose={() => setContextMenu(null)}
-        onPlay={(t) => void playTrack(t, buildContextQueueFromTrack(displayedTracks, t))}
+        onPlay={(t) => void playTrack(t)}
         onPlayNext={(t) => void addToQueue(t, true)}
         onAddToQueue={(t) => void addToQueue(t, false)}
         onAddToPlayCard={(t) => openAddToPlayCardModal([t.id])}

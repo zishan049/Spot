@@ -92,12 +92,11 @@ pub fn spawn_library_scan(
 
             match apply_res {
                 Ok(mut summary) => {
-                    let _ = app.emit(EVENT_LIBRARY_CHANGED, serde_json::json!({ "reason": "scan" }));
-
                     let deferred_count = deferred.len();
                     let all_seen = outcome.seen_normalized_paths.clone();
                     // Pass 2: Rescan deferred timed-out tracks only after all fast tracks finish (always in background)
                     if !was_cancelled && deferred_count > 0 {
+                        let _ = app.emit(EVENT_LIBRARY_CHANGED, serde_json::json!({ "reason": "scan" }));
                         let app_bg = app.clone();
                         let job_bg = job_id.clone();
                         let src_bg = source_id_filter.clone();
@@ -127,10 +126,6 @@ pub fn spawn_library_scan(
                                 summary.added += bg_summary.added;
                                 summary.updated += bg_summary.updated;
                             }
-                            let _ = app.emit(
-                                EVENT_LIBRARY_CHANGED,
-                                serde_json::json!({ "reason": "scan_deferred" }),
-                            );
                         }
                     }
 
