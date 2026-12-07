@@ -28,7 +28,7 @@ export async function resetAppProfile(): Promise<AppBootstrap> {
           favoriteCount: 0,
         },
         health: prevHealth ?? {
-          appVersion: '0.1.4-preview',
+          appVersion: '0.1.5-preview',
           schemaVersion: 3,
           dataDir: 'Browser preview',
           dbDir: 'Browser preview',

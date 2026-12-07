@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -15,7 +16,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useAppStore, type RightPanelMode } from '../../stores/useAppStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
-import { partitionQueue } from '../../utils/queue';
+import { formatTrackAvailabilityLabel, isTrackPlayable, partitionQueue } from '../../utils/queue';
 import { AudioFormatBadge } from '../badges/AudioFormatBadge';
 import { AudioQualityBadge } from '../badges/AudioQualityBadge';
 import { TrackArtwork } from '../library/TrackArtwork';
@@ -299,31 +300,60 @@ export const RightPanel: React.FC = () => {
                       ]}
                     >
                       <div className="w-full flex items-center justify-between gap-2 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => void playQueueIndex(origIdx)}
-                          className="min-w-0 flex-1 text-left flex items-center gap-2 cursor-pointer"
-                        >
-                          <TrackArtwork
-                            trackId={t.id}
-                            hasArtwork={t.hasArtwork}
-                            alt={t.album}
-                            sizeClass="w-8 h-8"
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-medium truncate flex items-center gap-1.5">
-                              <span className="truncate">{t.title}</span>
-                              {isExplicit && (
-                                <span className="shrink-0 text-[9px] uppercase tracking-wide px-1 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] font-mono-tech">
-                                  Queued
-                                </span>
-                              )}
+                        {!isTrackPlayable(t) ? (
+                          <div
+                            aria-disabled="true"
+                            title={t.lastError ?? 'Unavailable track — skipped automatically'}
+                            className="min-w-0 flex-1 text-left flex items-center gap-2 opacity-65"
+                          >
+                            <div className="saturate-50 shrink-0">
+                              <TrackArtwork
+                                trackId={t.id}
+                                hasArtwork={t.hasArtwork}
+                                alt={t.album}
+                                sizeClass="w-8 h-8"
+                              />
                             </div>
-                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                              {t.artist}
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium truncate flex items-center gap-1.5">
+                                <span className="truncate">{t.title}</span>
+                                <span className="inline-flex items-center gap-0.5 shrink-0 text-[9px] uppercase tracking-wide px-1 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] font-mono-tech">
+                                  <AlertTriangle className="w-2.5 h-2.5" />
+                                  {formatTrackAvailabilityLabel(t.availability)}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                                {t.artist}
+                              </div>
                             </div>
                           </div>
-                        </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void playQueueIndex(origIdx)}
+                            className="min-w-0 flex-1 text-left flex items-center gap-2 cursor-pointer"
+                          >
+                            <TrackArtwork
+                              trackId={t.id}
+                              hasArtwork={t.hasArtwork}
+                              alt={t.album}
+                              sizeClass="w-8 h-8"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium truncate flex items-center gap-1.5">
+                                <span className="truncate">{t.title}</span>
+                                {isExplicit && (
+                                  <span className="shrink-0 text-[9px] uppercase tracking-wide px-1 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] font-mono-tech">
+                                    Queued
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                                {t.artist}
+                              </div>
+                            </div>
+                          </button>
+                        )}
 
                         <div className="flex items-center gap-1 shrink-0">
                           <span className="text-[10px] font-mono-tech text-[var(--text-muted)]">

@@ -14,6 +14,7 @@ import {
   toSpotError,
   type AlbumSummary,
   type ArtistSummary,
+  type AvailabilityReconcileResult,
   type LibrarySource,
   type ScanProgressPayload,
   type ScanResultSummary,
@@ -46,6 +47,8 @@ interface LibraryState {
   cancelScan: () => Promise<void>;
   removeSource: (sourceId: string) => Promise<void>;
   removeTrackFromIndex: (trackId: string) => Promise<void>;
+  verifyAvailability: () => Promise<AvailabilityReconcileResult | null>;
+  relocateTrackFile: (trackId: string) => Promise<TrackRow | null>;
   revealTrackInFolder: (trackId: string) => Promise<void>;
   toggleFavorite: (trackId: string) => Promise<void>;
   updateTrackDbMetadata: (
@@ -576,6 +579,34 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       await libraryCommands.revealTrackInFolder(trackId);
     } catch (err) {
       set({ error: toSpotError(err) });
+    }
+  },
+
+  verifyAvailability: async () => {
+    if (!isTauriRuntime()) return null;
+    try {
+      const result = await libraryCommands.verifyAvailability();
+      if (result.changed) {
+        await get().loadAll();
+      }
+      return result;
+    } catch (err) {
+      set({ error: toSpotError(err) });
+      return null;
+    }
+  },
+
+  relocateTrackFile: async (trackId) => {
+    if (!isTauriRuntime()) return null;
+    try {
+      const updated = await libraryCommands.relocateTrackFile(trackId);
+      if (updated) {
+        await get().loadAll();
+      }
+      return updated;
+    } catch (err) {
+      set({ error: toSpotError(err) });
+      return null;
     }
   },
 

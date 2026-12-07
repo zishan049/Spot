@@ -70,14 +70,31 @@ export function partitionQueue(
   };
 }
 
+/** Returns true only when an indexed track is backed by a playable file on disk. */
+export function isTrackPlayable(track: Pick<TrackRow, 'availability'>): boolean {
+  return track.availability === 'available';
+}
+
+export function formatTrackAvailabilityLabel(availability: TrackRow['availability']): string {
+  switch (availability) {
+    case 'missing':
+      return 'Unavailable';
+    case 'permission_denied':
+      return 'No Permission';
+    case 'unsupported_codec':
+      return 'Unsupported Codec';
+    default:
+      return 'Available';
+  }
+}
+
 /**
  * Slices playable tracks from `clickedTrack` onward in the active view order (Spotify-style
  * context continuation without dumping prior unplayed rows into Played Earlier).
  */
 export function buildContextQueueFromTrack(list: TrackRow[], clickedTrack: TrackRow): TrackRow[] {
-  const playable = list.filter(
-    (t) => t.availability === 'available' || t.id === clickedTrack.id
-  );
+  if (!isTrackPlayable(clickedTrack)) return [];
+  const playable = list.filter(isTrackPlayable);
   const startIdx = playable.findIndex((t) => t.id === clickedTrack.id);
   if (startIdx < 0) return [clickedTrack];
   return playable.slice(startIdx);

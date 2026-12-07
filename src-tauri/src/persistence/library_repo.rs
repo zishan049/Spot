@@ -49,6 +49,14 @@ pub struct ArtistSummary {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AvailabilityReconcileResult {
+    pub changed: bool,
+    pub marked_unavailable: usize,
+    pub restored: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ScanResultSummary {
     pub job_id: String,
     pub cancelled: bool,
@@ -798,6 +806,297 @@ impl Database {
         Ok(())
     }
 
+    /// Marks an indexed track location unavailable in SQLite when its file disappears or moves away.
+    pub fn mark_track_path_missing(
+        &mut self,
+        track_id: &str,
+        reason: &str,
+    ) -> Result<bool, SpotError> {
+        let changed = self
+            .conn()
+            .execute(
+                "UPDATE track_locations
+                 SET availability = 'missing',
+                     last_error = ?1
+                 WHERE track_id = ?2 AND availability != 'missing';",
+                params![reason, track_id],
+            )
+            .map_err(SpotError::db)?;
+        Ok(changed > 0)
+    }
+
+    /// Fast OS-level reconciliation across all configured Song Space folders and indexed track paths.
+    /// Marks deleted/moved/renamed tracks or missing folders unavailable and restores returned paths.
+    pub fn reconcile_library_availability(&mut self) -> Result<AvailabilityReconcileResult, SpotError> {
+        let tx = self.conn_mut().transaction().map_err(SpotError::db)?;
+        let mut changed = false;
+        let mut marked_unavailable = 0usize;
+        let mut restored = 0usize;
+
+        let sources: Vec<(String, String, String)> = {
+            let mut stmt = tx
+                .prepare("SELECT id, path, status FROM library_sources;")
+                .map_err(SpotError::db)?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map_err(SpotError::db)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(SpotError::db)?
+        };
+
+        for (src_id, src_path, src_status) in sources {
+            let root = Path::new(&src_path);
+            let root_exists = root.is_dir();
+
+            if !root_exists {
+                let err_msg = format!("Folder is unavailable: {}", root.display());
+                if src_status != "unavailable" {
+                    tx.execute(
+                        "UPDATE library_sources SET status = 'unavailable', last_error = ?1 WHERE id = ?2;",
+                        params![&err_msg, &src_id],
+                    )
+                    .map_err(SpotError::db)?;
+                    changed = true;
+                }
+                let updated = tx
+                    .execute(
+                        "UPDATE track_locations
+                         SET availability = 'missing',
+                             last_error = ?1
+                         WHERE source_id = ?2 AND availability != 'missing';",
+                        params![
+                            "The folder containing this track was moved, renamed, or deleted.",
+                            &src_id
+                        ],
+                    )
+                    .map_err(SpotError::db)?;
+                if updated > 0 {
+                    marked_unavailable += updated;
+                    changed = true;
+                }
+                continue;
+            }
+
+            if src_status == "unavailable" {
+                tx.execute(
+                    "UPDATE library_sources SET status = 'indexed', last_error = NULL WHERE id = ?1;",
+                    params![&src_id],
+                )
+                .map_err(SpotError::db)?;
+                changed = true;
+            }
+
+            let locs: Vec<(String, String, String)> = {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT id, path, availability
+                         FROM track_locations
+                         WHERE source_id = ?1;",
+                    )
+                    .map_err(SpotError::db)?;
+                let rows = stmt
+                    .query_map(params![&src_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .map_err(SpotError::db)?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(SpotError::db)?
+            };
+
+            for (loc_id, file_path, prev_avail) in locs {
+                let exists = Path::new(&file_path).is_file();
+                if !exists {
+                    if prev_avail != "missing" {
+                        tx.execute(
+                            "UPDATE track_locations
+                             SET availability = 'missing',
+                                 last_error = 'Track file was deleted or moved from its indexed location.'
+                             WHERE id = ?1;",
+                            params![&loc_id],
+                        )
+                        .map_err(SpotError::db)?;
+                        marked_unavailable += 1;
+                        changed = true;
+                    }
+                } else if prev_avail == "missing" {
+                    tx.execute(
+                        "UPDATE track_locations
+                         SET availability = 'available',
+                             last_seen_at = datetime('now'),
+                             last_error = NULL
+                         WHERE id = ?1;",
+                        params![&loc_id],
+                    )
+                    .map_err(SpotError::db)?;
+                    restored += 1;
+                    changed = true;
+                }
+            }
+        }
+
+        tx.commit().map_err(SpotError::db)?;
+
+        Ok(AvailabilityReconcileResult {
+            changed,
+            marked_unavailable,
+            restored,
+        })
+    }
+
+    /// Relocates an unavailable track to a user-selected file path on disk and restores availability.
+    pub fn relocate_track_path(
+        &mut self,
+        track_id: &str,
+        new_path: &Path,
+    ) -> Result<TrackRow, SpotError> {
+        if !new_path.is_file() {
+            return Err(SpotError::invalid_path(
+                &new_path.to_string_lossy(),
+                "The selected path is not an existing audio file.",
+            ));
+        }
+
+        if !crate::library::metadata::is_supported_audio_extension(new_path) {
+            return Err(SpotError::new(
+                SpotErrorCode::UnsupportedCodec,
+                "Unsupported audio file extension.",
+                format!("Spot cannot play '{}'.", new_path.display()),
+                "Pick a FLAC, MP3, WAV, M4A, AAC, OGG, or OPUS file.",
+                true,
+            ));
+        }
+
+        let canonical = canonicalize_best_effort(new_path);
+        let norm_new = normalize_path_key(&canonical);
+        let new_path_str = canonical.to_string_lossy().to_string();
+
+        let existing_owner: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT track_id FROM track_locations WHERE normalized_path = ?1 AND track_id != ?2 LIMIT 1;",
+                params![&norm_new, track_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(SpotError::db)?;
+
+        if existing_owner.is_some() {
+            return Err(SpotError::new(
+                SpotErrorCode::ConflictError,
+                "That audio file is already indexed under another track entry.",
+                format!("{} is already tracked in your library.", canonical.display()),
+                "Play the existing entry or remove the duplicate unavailable item.",
+                true,
+            ));
+        }
+
+        let meta = std::fs::metadata(&canonical).map_err(|e| {
+            SpotError::new(
+                SpotErrorCode::IoError,
+                "Spot could not inspect the selected audio file.",
+                e.to_string(),
+                "Verify read permissions and try again.",
+                true,
+            )
+        })?;
+        let file_size = meta.len() as i64;
+        let modified_at = meta
+            .modified()
+            .ok()
+            .map(|m| {
+                let dt: chrono::DateTime<chrono::Utc> = m.into();
+                dt.to_rfc3339()
+            })
+            .unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
+
+        let sources = self.list_library_sources()?;
+        let matched_source = sources
+            .into_iter()
+            .filter(|s| canonical.starts_with(Path::new(&s.path)))
+            .max_by_key(|s| s.path.len());
+
+        let target_source_id = match matched_source {
+            Some(s) => s.id,
+            None => {
+                let parent = canonical.parent().ok_or_else(|| {
+                    SpotError::invalid_path(
+                        &canonical.to_string_lossy(),
+                        "Selected audio file has no parent folder.",
+                    )
+                })?;
+                self.add_library_source(parent)?.id
+            }
+        };
+
+        let tx = self.conn_mut().transaction().map_err(SpotError::db)?;
+        let loc_id: Option<String> = tx
+            .query_row(
+                "SELECT id FROM track_locations WHERE track_id = ?1 LIMIT 1;",
+                params![track_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(SpotError::db)?;
+
+        if let Some(id) = loc_id {
+            tx.execute(
+                "UPDATE track_locations
+                 SET source_id = ?1,
+                     path = ?2,
+                     normalized_path = ?3,
+                     file_size_bytes = ?4,
+                     modified_at = ?5,
+                     availability = 'available',
+                     last_seen_at = datetime('now'),
+                     last_error = NULL
+                 WHERE id = ?6;",
+                params![
+                    &target_source_id,
+                    &new_path_str,
+                    &norm_new,
+                    file_size,
+                    &modified_at,
+                    &id
+                ],
+            )
+            .map_err(SpotError::db)?;
+        } else {
+            let new_loc_id = Uuid::new_v4().to_string();
+            tx.execute(
+                "INSERT INTO track_locations (
+                    id, track_id, source_id, path, normalized_path,
+                    file_size_bytes, modified_at, availability, last_seen_at, last_error
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'available', datetime('now'), NULL);",
+                params![
+                    &new_loc_id,
+                    track_id,
+                    &target_source_id,
+                    &new_path_str,
+                    &norm_new,
+                    file_size,
+                    &modified_at
+                ],
+            )
+            .map_err(SpotError::db)?;
+        }
+
+        tx.execute(
+            "UPDATE library_sources
+             SET status = 'indexed',
+                 last_error = NULL,
+                 track_count = (SELECT COUNT(*) FROM track_locations WHERE source_id = ?1)
+             WHERE id = ?1;",
+            params![&target_source_id],
+        )
+        .map_err(SpotError::db)?;
+
+        tx.commit().map_err(SpotError::db)?;
+
+        self.get_track_by_id(track_id)?.ok_or_else(|| {
+            SpotError::not_found(
+                "Track not found after relocating path.",
+                format!("No track exists with ID {track_id}."),
+                "Rescan your Song Space folders.",
+            )
+        })
+    }
+
     pub fn list_albums(&self) -> Result<Vec<AlbumSummary>, SpotError> {
         let mut stmt = self
             .conn()
@@ -1078,5 +1377,69 @@ mod tests {
         assert_eq!(db.get_track_by_id(&track.id).unwrap().unwrap().artwork_hash, None);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reconcile_availability_detects_deleted_files_and_moved_folders_and_relocates() {
+        let root = make_temp_dir("avail_reconcile");
+        let nested = root.join("NestedAlbum");
+        let relocated_dir = make_temp_dir("avail_relocated");
+        fs::create_dir_all(&nested).unwrap();
+
+        let track_path = nested.join("Alpha.wav");
+        write_wav(&track_path);
+
+        let mut db = Database::open_in_memory().unwrap();
+        let src = db.add_library_source(&root).unwrap();
+        let scanner = LibraryScanner::new();
+        let out = scanner.scan_sources(&[(src.id.clone(), root.clone())], &HashMap::new(), |_| {});
+        db.apply_scan_outcome("job1", &[src.id.clone()], &out).unwrap();
+
+        let track = db
+            .query_tracks(&TrackQueryFilter {
+                sort_by: None,
+                order: None,
+                availability: None,
+                source_id: None,
+                format: None,
+                favorites_only: None,
+                limit: None,
+                offset: None,
+            })
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(track.availability, TrackAvailability::Available);
+
+        // 1. Delete/move file out of watched directory -> instant reconcile marks missing
+        let moved_away = relocated_dir.join("AlphaMoved.wav");
+        fs::rename(&track_path, &moved_away).unwrap();
+        let res1 = db.reconcile_library_availability().unwrap();
+        assert!(res1.changed);
+        assert_eq!(res1.marked_unavailable, 1);
+
+        let after_move_away = db.get_track_by_id(&track.id).unwrap().unwrap();
+        assert_eq!(after_move_away.availability, TrackAvailability::Missing);
+
+        // 2. Relocate to the new file outside original source -> restored & available
+        let relocated = db.relocate_track_path(&track.id, &moved_away).unwrap();
+        assert_eq!(relocated.availability, TrackAvailability::Available);
+        assert!(relocated.path.contains("AlphaMoved.wav"));
+
+        // 3. Remove the relocated folder -> missing again
+        let temp_gone = relocated_dir.join("Gone");
+        fs::create_dir_all(&temp_gone).unwrap();
+        let _ = fs::rename(&moved_away, temp_gone.join("AlphaMoved.wav"));
+        let gone_src = db.add_library_source(&temp_gone).unwrap();
+        let out_g = scanner.scan_sources(&[(gone_src.id.clone(), temp_gone.clone())], &HashMap::new(), |_| {});
+        db.apply_scan_outcome("job_g", &[gone_src.id.clone()], &out_g).unwrap();
+        fs::remove_dir_all(&temp_gone).unwrap();
+        let res_folder = db.reconcile_library_availability().unwrap();
+        assert!(res_folder.changed);
+        assert!(res_folder.marked_unavailable >= 1);
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&relocated_dir);
     }
 }

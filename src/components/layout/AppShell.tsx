@@ -55,7 +55,16 @@ export const RoutePane: React.FC<RoutePaneProps> = ({
       inert={!isActive}
       tabIndex={-1}
       id={isActive && !isLibrary ? 'spot-main-scroll' : undefined}
-      style={isActive && !isLibrary ? { scrollbarGutter: 'stable' } : undefined}
+      style={
+        isActive && !isLibrary
+          ? {
+              scrollbarGutter: 'stable',
+              scrollPaddingBottom: isMiniPlayerVisible
+                ? 'calc(92px + 1.75rem + env(safe-area-inset-bottom, 0px))'
+                : '1.5rem',
+            }
+          : undefined
+      }
       className={
         isLibrary
           ? 'spot-route-pane flex-1 min-h-0 flex flex-col px-5 sm:px-7 pt-4 overflow-hidden'

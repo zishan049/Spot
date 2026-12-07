@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ListMusic, Play, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, ListMusic, Play, Trash2, X } from 'lucide-react';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
-import { partitionQueue, type QueueEntryItem } from '../../utils/queue';
+import {
+  formatTrackAvailabilityLabel,
+  isTrackPlayable,
+  partitionQueue,
+  type QueueEntryItem,
+} from '../../utils/queue';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
 import { AudioFormatBadge } from '../../components/badges/AudioFormatBadge';
 import { SwipeRow } from '../../components/ui/SwipeRow';
@@ -55,6 +60,7 @@ export const QueueView: React.FC = () => {
   ) => {
     const isCurrent = Boolean(opts?.active);
     const { track, origIdx, isExplicit } = entry;
+    const isUnavailable = !isTrackPlayable(track);
     return (
       <SwipeRow
         key={`${track.id}-${origIdx}`}
@@ -74,41 +80,72 @@ export const QueueView: React.FC = () => {
       >
         <div
           className={`w-full flex items-center justify-between gap-3 min-w-0 ${
-            opts?.dimmed ? 'opacity-70' : ''
+            opts?.dimmed || isUnavailable ? 'opacity-70' : ''
           }`}
         >
-          <button
-            type="button"
-            onClick={() => void playQueueIndex(origIdx)}
-            className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
-          >
-            <span className="w-5 text-xs font-mono-tech text-[var(--text-muted)] text-center shrink-0">
-              {isCurrent ? (
-                <Play className="w-3.5 h-3.5 text-[var(--accent)] inline" />
-              ) : (
-                opts?.displayNumber ?? origIdx + 1
-              )}
-            </span>
-            <TrackArtwork
-              trackId={track.id}
-              hasArtwork={track.hasArtwork}
-              alt={track.album}
-              sizeClass="w-9 h-9"
-            />
-            <div className="min-w-0">
-              <div className="text-sm font-medium truncate flex items-center gap-1.5">
-                <span className="truncate">{track.title}</span>
-                {isExplicit && !isCurrent && (
-                  <span className="shrink-0 text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] font-mono-tech">
-                    Queued
-                  </span>
-                )}
+          {isUnavailable ? (
+            <div
+              aria-disabled="true"
+              title={track.lastError ?? 'Unavailable in queue — will be skipped automatically'}
+              className="flex items-center gap-3 min-w-0 flex-1 text-left"
+            >
+              <span className="w-5 text-xs font-mono-tech text-[var(--warning)] text-center shrink-0">
+                <AlertTriangle className="w-3.5 h-3.5 inline" />
+              </span>
+              <div className="opacity-60 saturate-50 shrink-0">
+                <TrackArtwork
+                  trackId={track.id}
+                  hasArtwork={track.hasArtwork}
+                  alt={track.album}
+                  sizeClass="w-9 h-9"
+                />
               </div>
-              <div className="text-xs text-[var(--text-secondary)] truncate">
-                {track.artist} • {track.album}
+              <div className="min-w-0">
+                <div className="text-sm font-medium truncate flex items-center gap-1.5">
+                  <span className="truncate opacity-65">{track.title}</span>
+                  <span className="shrink-0 text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] font-mono-tech">
+                    {formatTrackAvailabilityLabel(track.availability)}
+                  </span>
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] truncate">
+                  {track.artist} • {track.album}
+                </div>
               </div>
             </div>
-          </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void playQueueIndex(origIdx)}
+              className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+            >
+              <span className="w-5 text-xs font-mono-tech text-[var(--text-muted)] text-center shrink-0">
+                {isCurrent ? (
+                  <Play className="w-3.5 h-3.5 text-[var(--accent)] inline" />
+                ) : (
+                  opts?.displayNumber ?? origIdx + 1
+                )}
+              </span>
+              <TrackArtwork
+                trackId={track.id}
+                hasArtwork={track.hasArtwork}
+                alt={track.album}
+                sizeClass="w-9 h-9"
+              />
+              <div className="min-w-0">
+                <div className="text-sm font-medium truncate flex items-center gap-1.5">
+                  <span className="truncate">{track.title}</span>
+                  {isExplicit && !isCurrent && (
+                    <span className="shrink-0 text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] font-mono-tech">
+                      Queued
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] truncate">
+                  {track.artist} • {track.album}
+                </div>
+              </div>
+            </button>
+          )}
 
           <div className="flex items-center gap-1.5 shrink-0">
             {isCurrent && (

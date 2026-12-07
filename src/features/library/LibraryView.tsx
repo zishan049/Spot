@@ -4,6 +4,7 @@ import { AnimatePresence } from 'motion/react';
 import {
   AlertTriangle,
   Disc3,
+  FolderSearch,
   Grid,
   Heart,
   Info,
@@ -14,6 +15,8 @@ import {
   MoreHorizontal,
   Pause,
   Play,
+  RefreshCw,
+  Trash2,
 } from 'lucide-react';
 import { useAppStore, type LibraryTab } from '../../stores/useAppStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
@@ -21,7 +24,12 @@ import { useLyricsStore } from '../../stores/useLyricsStore';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
-import { buildContextQueueFromTrack, partitionQueue } from '../../utils/queue';
+import {
+  buildContextQueueFromTrack,
+  formatTrackAvailabilityLabel,
+  isTrackPlayable,
+  partitionQueue,
+} from '../../utils/queue';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
 import { AudioFormatBadge } from '../../components/badges/AudioFormatBadge';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
@@ -70,6 +78,8 @@ interface LibraryListRowProps {
   onPlayOrToggle: (track: TrackRow, isCurrent: boolean) => void;
   onToggleFavorite: (trackId: string) => void;
   onAddToQueue: (track: TrackRow) => void;
+  onRelocateTrack: (track: TrackRow) => void;
+  onRemoveTrack: (track: TrackRow) => void;
   onOpenContextMenu: (x: number, y: number, track: TrackRow) => void;
 }
 
@@ -85,9 +95,12 @@ const LibraryListRow: React.FC<LibraryListRowProps> = memo(({
   onPlayOrToggle,
   onToggleFavorite,
   onAddToQueue,
+  onRelocateTrack,
+  onRemoveTrack,
   onOpenContextMenu,
 }) => {
-  const isUnavailable = track.availability !== 'available';
+  const isUnavailable = !isTrackPlayable(track);
+  const availabilityLabel = formatTrackAvailabilityLabel(track.availability);
   const rowPlaying = isCurrent && isPlaying;
   const rowStyle: React.CSSProperties =
     start !== undefined
@@ -105,6 +118,7 @@ const LibraryListRow: React.FC<LibraryListRowProps> = memo(({
 
   return (
     <div
+      data-unavailable={isUnavailable || undefined}
       onContextMenu={(e) => {
         e.preventDefault();
         onOpenContextMenu(e.clientX, e.clientY, track);
@@ -121,61 +135,96 @@ const LibraryListRow: React.FC<LibraryListRowProps> = memo(({
           ariaLabel={`Select ${track.title}`}
         />
 
-        {/* Track Artwork with Overlay Play/Pause Trigger */}
-        <div className="relative group/art shrink-0">
+        {/* Track Artwork with Overlay Play/Pause Trigger (Playable Tracks Only) */}
+        <div className={`relative group/art shrink-0 ${isUnavailable ? 'opacity-65 saturate-50' : ''}`}>
           <TrackArtwork
             trackId={track.id}
             hasArtwork={track.hasArtwork}
             alt={track.album}
             sizeClass={density === 'compact' ? 'w-8 h-8' : 'w-10 h-10'}
           />
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onPlayOrToggle(track, isCurrent);
-            }}
-            aria-label={rowPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-            title={rowPlaying ? 'Pause' : 'Play'}
-            className={`absolute inset-0 rounded-[var(--radius-sm)] bg-black/55 text-white flex items-center justify-center transition-opacity duration-150 cursor-pointer ${
-              rowPlaying
-                ? 'opacity-100'
-                : 'opacity-0 group-hover/art:opacity-100 focus:opacity-100'
-            }`}
-          >
-            {rowPlaying ? (
-              <Pause className="w-3.5 h-3.5 fill-current" />
-            ) : (
-              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-            )}
-          </button>
+          {!isUnavailable && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPlayOrToggle(track, isCurrent);
+              }}
+              aria-label={rowPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+              title={rowPlaying ? 'Pause' : 'Play'}
+              className={`absolute inset-0 rounded-[var(--radius-sm)] bg-black/55 text-white flex items-center justify-center transition-opacity duration-150 cursor-pointer ${
+                rowPlaying
+                  ? 'opacity-100'
+                  : 'opacity-0 group-hover/art:opacity-100 focus:opacity-100'
+              }`}
+            >
+              {rowPlaying ? (
+                <Pause className="w-3.5 h-3.5 fill-current" />
+              ) : (
+                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+              )}
+            </button>
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onPlayOrToggle(track, isCurrent)}
-          className="min-w-0 flex-1 text-left cursor-pointer"
-        >
-          <div className="text-sm font-medium truncate flex items-center gap-1.5">
-            <span className={isUnavailable ? 'opacity-60' : ''}>{track.title}</span>
-            {isUnavailable && (
-              <span
-                title={track.lastError ?? 'File unavailable'}
-                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)]"
-              >
+        {isUnavailable ? (
+          <div
+            aria-disabled="true"
+            title={track.lastError ?? `${availabilityLabel}: ${track.path}`}
+            className="min-w-0 flex-1 text-left"
+          >
+            <div className="text-sm font-medium truncate flex items-center gap-1.5">
+              <span className="opacity-60 truncate">{track.title}</span>
+              <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] shrink-0">
                 <AlertTriangle className="w-3 h-3" />
-                {track.availability.replace('_', ' ')}
+                {availabilityLabel}
               </span>
-            )}
+            </div>
+            <div className="text-xs text-[var(--text-secondary)] truncate opacity-75">
+              {track.artist} • {track.album}
+            </div>
           </div>
-          <div className="text-xs text-[var(--text-secondary)] truncate">
-            {track.artist} • {track.album}
-          </div>
-        </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onPlayOrToggle(track, isCurrent)}
+            className="min-w-0 flex-1 text-left cursor-pointer"
+          >
+            <div className="text-sm font-medium truncate flex items-center gap-1.5">
+              <span>{track.title}</span>
+            </div>
+            <div className="text-xs text-[var(--text-secondary)] truncate">
+              {track.artist} • {track.album}
+            </div>
+          </button>
+        )}
       </div>
 
-      {/* Reduced Row Controls (Badge, Duration, Favorite, Queue, More Menu) */}
+      {/* Reduced Row Controls (Locate/Remove when unavailable, Badge, Duration, Favorite, Queue, More Menu) */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {isUnavailable && (
+          <>
+            <button
+              type="button"
+              onClick={() => onRelocateTrack(track)}
+              title="Locate moved file"
+              aria-label={`Locate ${track.title}`}
+              className="glass-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-pill)] text-[11px] font-medium cursor-pointer"
+            >
+              <FolderSearch className="w-3 h-3 text-[var(--accent)]" />
+              <span>Locate</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onRemoveTrack(track)}
+              title="Remove from index"
+              aria-label={`Remove ${track.title} from index`}
+              className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </>
+        )}
         <AudioFormatBadge audio={track.audio} size="xs" />
         <span className="text-xs font-mono-tech text-[var(--text-muted)] w-11 text-right">
           {formatDuration(track.audio.durationMs)}
@@ -189,10 +238,13 @@ const LibraryListRow: React.FC<LibraryListRowProps> = memo(({
         />
         <button
           type="button"
-          onClick={() => onAddToQueue(track)}
-          title="Add to Queue"
-          aria-label={`Queue ${track.title}`}
-          className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
+          disabled={isUnavailable}
+          onClick={() => {
+            if (!isUnavailable) onAddToQueue(track);
+          }}
+          title={isUnavailable ? 'Unavailable tracks cannot be queued' : 'Add to Queue'}
+          aria-label={isUnavailable ? `Cannot queue unavailable track ${track.title}` : `Queue ${track.title}`}
+          className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[var(--text-secondary)]"
         >
           <ListPlus className="w-3.5 h-3.5" />
         </button>
@@ -228,6 +280,8 @@ interface LibraryTrackListProps {
   onPlayOrToggle: (track: TrackRow, isCurrent: boolean) => void;
   onToggleFavorite: (trackId: string) => void;
   onAddToQueue: (track: TrackRow) => void;
+  onRelocateTrack: (track: TrackRow) => void;
+  onRemoveTrack: (track: TrackRow) => void;
   onOpenContextMenu: (x: number, y: number, track: TrackRow) => void;
 }
 
@@ -243,6 +297,8 @@ const VirtualizedLibraryList: React.FC<LibraryTrackListProps> = memo(({
   onPlayOrToggle,
   onToggleFavorite,
   onAddToQueue,
+  onRelocateTrack,
+  onRemoveTrack,
   onOpenContextMenu,
 }) => {
   const listParentRef = useRef<HTMLDivElement>(null);
@@ -315,6 +371,8 @@ const VirtualizedLibraryList: React.FC<LibraryTrackListProps> = memo(({
               onPlayOrToggle={onPlayOrToggle}
               onToggleFavorite={onToggleFavorite}
               onAddToQueue={onAddToQueue}
+              onRelocateTrack={onRelocateTrack}
+              onRemoveTrack={onRemoveTrack}
               onOpenContextMenu={onOpenContextMenu}
             />
           );
@@ -337,6 +395,8 @@ const LibraryTrackList: React.FC<LibraryTrackListProps> = memo((props) => {
     onPlayOrToggle,
     onToggleFavorite,
     onAddToQueue,
+    onRelocateTrack,
+    onRemoveTrack,
     onOpenContextMenu,
   } = props;
 
@@ -371,6 +431,8 @@ const LibraryTrackList: React.FC<LibraryTrackListProps> = memo((props) => {
             onPlayOrToggle={onPlayOrToggle}
             onToggleFavorite={onToggleFavorite}
             onAddToQueue={onAddToQueue}
+            onRelocateTrack={onRelocateTrack}
+            onRemoveTrack={onRemoveTrack}
             onOpenContextMenu={onOpenContextMenu}
           />
         );
@@ -387,6 +449,8 @@ export const LibraryView: React.FC = () => {
   const tab = useAppStore((s) => s.libraryTab);
   const setTab = useAppStore((s) => s.setLibraryTab);
   const miniPlayerOverride = useAppStore((s) => s.miniPlayerOverride);
+  const pendingLibraryFocus = useAppStore((s) => s.pendingLibraryFocus);
+  const clearPendingLibraryFocus = useAppStore((s) => s.clearPendingLibraryFocus);
 
   // Fine-grained selectors prevent 168x cascade re-renders when artworkUrls or playback position update
   const tracks = useLibraryStore((s) => s.tracks);
@@ -398,6 +462,8 @@ export const LibraryView: React.FC = () => {
   const setFilter = useLibraryStore((s) => s.setFilter);
   const removeTrackFromIndex = useLibraryStore((s) => s.removeTrackFromIndex);
   const revealTrackInFolder = useLibraryStore((s) => s.revealTrackInFolder);
+  const verifyAvailability = useLibraryStore((s) => s.verifyAvailability);
+  const relocateTrackFile = useLibraryStore((s) => s.relocateTrackFile);
   const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
   const clearError = useLibraryStore((s) => s.clearError);
 
@@ -429,6 +495,7 @@ export const LibraryView: React.FC = () => {
   const density = useSettingsStore((s) => s.settings.density);
   const layout = useSettingsStore((s) => s.settings.libraryLayout);
   const formatFilter = useSettingsStore((s) => s.settings.libraryFormatFilter);
+  const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
   const scheduleUpdateSettings = useSettingsStore((s) => s.scheduleUpdateSettings);
 
   const isBatchTranscribing = useLyricsStore((s) => s.isBatchTranscribing);
@@ -482,6 +549,7 @@ export const LibraryView: React.FC = () => {
   const libraryScrollRef = useRef<HTMLDivElement>(null);
   const albumsParentRef = useRef<HTMLDivElement>(null);
   const artistsParentRef = useRef<HTMLDivElement>(null);
+  const pendingExpandedScrollRef = useRef<'album' | 'artist' | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const holdStartPosRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -507,6 +575,14 @@ export const LibraryView: React.FC = () => {
     let count = 0;
     for (const track of tracks) {
       if (track.isFavorite) count += 1;
+    }
+    return count;
+  }, [tracks]);
+
+  const unavailableCount = useMemo(() => {
+    let count = 0;
+    for (const track of tracks) {
+      if (!isTrackPlayable(track)) count += 1;
     }
     return count;
   }, [tracks]);
@@ -666,16 +742,20 @@ export const LibraryView: React.FC = () => {
 
   const playCollection = useCallback(
     (collectionTracks: TrackRow[], startIndex = 0) => {
-      const target = collectionTracks[startIndex];
+      const candidate = collectionTracks[startIndex];
+      const playableList = collectionTracks.filter(isTrackPlayable);
+      const target =
+        candidate && isTrackPlayable(candidate) ? candidate : playableList[0];
       if (!target) return;
-      void playTrack(target, buildContextQueueFromTrack(collectionTracks, target));
+      void playTrack(target, buildContextQueueFromTrack(playableList, target));
     },
     [playTrack]
   );
 
   const queueCollection = useCallback(
     async (collectionTracks: TrackRow[], playNext: boolean) => {
-      const ordered = playNext ? [...collectionTracks].reverse() : collectionTracks;
+      const playableList = collectionTracks.filter(isTrackPlayable);
+      const ordered = playNext ? [...playableList].reverse() : playableList;
       for (const track of ordered) {
         await addToQueue(track, playNext);
       }
@@ -718,13 +798,26 @@ export const LibraryView: React.FC = () => {
 
   const handleQueueTrack = useCallback(
     (track: TrackRow) => {
+      if (!isTrackPlayable(track)) return;
       void addToQueue(track, false);
     },
     [addToQueue]
   );
 
+  const handleRelocateTrack = useCallback(
+    (track: TrackRow) => {
+      void relocateTrackFile(track.id);
+    },
+    [relocateTrackFile]
+  );
+
+  const handleRequestRemoveTrack = useCallback((track: TrackRow) => {
+    setConfirmRemoveTrackId(track.id);
+  }, []);
+
   const handlePlayOrToggle = useCallback(
     (track: TrackRow, isCurrent: boolean, contextList?: TrackRow[]) => {
+      if (!isTrackPlayable(track)) return;
       if (isCurrent) void togglePlayPause();
       else if (contextList) {
         void playTrack(track, buildContextQueueFromTrack(contextList, track));
@@ -750,6 +843,39 @@ export const LibraryView: React.FC = () => {
       setCollectionRadialTarget(null);
     }
   }, [tab]);
+
+  useEffect(() => {
+    if (!pendingLibraryFocus) return;
+    if (pendingLibraryFocus.tab === 'albums' && tab === 'albums') {
+      pendingExpandedScrollRef.current = 'album';
+      setExpandedAlbumKey(pendingLibraryFocus.key);
+      clearPendingLibraryFocus();
+    } else if (pendingLibraryFocus.tab === 'artists' && tab === 'artists') {
+      pendingExpandedScrollRef.current = 'artist';
+      setExpandedArtistKey(pendingLibraryFocus.key);
+      clearPendingLibraryFocus();
+    }
+  }, [pendingLibraryFocus, tab, clearPendingLibraryFocus]);
+
+  useEffect(() => {
+    const kind = pendingExpandedScrollRef.current;
+    if (!kind) return;
+    const selector =
+      kind === 'album'
+        ? '[data-testid="album-branched-panel"]'
+        : '[data-testid="artist-branched-panel"]';
+    const raf = window.requestAnimationFrame(() => {
+      const panel = libraryScrollRef.current?.querySelector<HTMLElement>(selector);
+      if (panel && typeof panel.scrollIntoView === 'function') {
+        pendingExpandedScrollRef.current = null;
+        panel.scrollIntoView({
+          block: 'nearest',
+          behavior: reducedMotion ? 'auto' : 'smooth',
+        });
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [expandedAlbumKey, expandedArtistKey, tab, reducedMotion]);
 
   useEffect(() => {
     const el =
@@ -786,7 +912,10 @@ export const LibraryView: React.FC = () => {
             { value: 'albums', label: `Albums (${albums.length})` },
             { value: 'artists', label: `Artists (${artists.length})` },
             { value: 'queue', label: `Queue (${queueLength})` },
-            { value: 'unavailable', label: 'Unavailable' },
+            {
+              value: 'unavailable',
+              label: unavailableCount > 0 ? `Unavailable (${unavailableCount})` : 'Unavailable',
+            },
           ]}
         />
 
@@ -903,7 +1032,13 @@ export const LibraryView: React.FC = () => {
       <div
         id="spot-library-scroll"
         ref={libraryScrollRef}
-        style={{ scrollbarGutter: 'stable', willChange: 'scroll-position' }}
+        style={{
+          scrollbarGutter: 'stable',
+          willChange: 'scroll-position',
+          scrollPaddingBottom: isMiniPlayerVisible
+            ? 'calc(92px + 1.75rem + env(safe-area-inset-bottom, 0px))'
+            : '1.5rem',
+        }}
         className={`flex-1 min-h-0 overflow-y-auto space-y-4 pr-0.5 ${
           isMiniPlayerVisible ? 'pb-32' : 'pb-12'
         }`}
@@ -924,7 +1059,7 @@ export const LibraryView: React.FC = () => {
               onClick={async () => {
                 for (const id of selectedIds) {
                   const t = tracks.find((tr) => tr.id === id);
-                  if (t) await addToQueue(t, false);
+                  if (t && isTrackPlayable(t)) await addToQueue(t, false);
                 }
                 setSelectedIds(new Set());
               }}
@@ -981,6 +1116,26 @@ export const LibraryView: React.FC = () => {
               Remove from Index
             </button>
           </div>
+        </div>
+      )}
+
+      {tab === 'unavailable' && (
+        <div className="glass-card rounded-[var(--radius-md)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
+          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+            <AlertTriangle className="w-4 h-4 text-[var(--warning)] shrink-0" />
+            <span>
+              Tracks whose files or folders were moved, renamed, or deleted cannot be played until
+              relocated or restored.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void verifyAvailability()}
+            className="glass-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-pill)] font-medium cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>Re-check Folders</span>
+          </button>
         </div>
       )}
 
@@ -1061,14 +1216,14 @@ export const LibraryView: React.FC = () => {
                             />
                             <button
                               type="button"
-                              disabled={albTracks.length === 0}
+                              disabled={!albTracks.some(isTrackPlayable)}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 playCollection(albTracks);
                               }}
                               aria-label={`Play album ${alb.album}`}
                               title={`Play album ${alb.album}`}
-                              className="spot-grid-play-btn disabled:opacity-40"
+                              className="spot-grid-play-btn disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               {albumPlaying ? (
                                 <Pause className="w-4 h-4 fill-current" />
@@ -1245,14 +1400,14 @@ export const LibraryView: React.FC = () => {
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              disabled={artTracks.length === 0}
+                              disabled={!artTracks.some(isTrackPlayable)}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 playCollection(artTracks);
                               }}
                               aria-label={`Play artist ${art.artist}`}
                               title={`Play artist ${art.artist}`}
-                              className={`w-7 h-7 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] flex items-center justify-center transition-opacity cursor-pointer disabled:opacity-40 ${
+                              className={`w-7 h-7 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] flex items-center justify-center transition-opacity cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                                 artistPlaying
                                   ? 'opacity-100'
                                   : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
@@ -1394,6 +1549,8 @@ export const LibraryView: React.FC = () => {
           onPlayOrToggle={handlePlayOrToggle}
           onToggleFavorite={handleToggleFavoriteTrack}
           onAddToQueue={handleQueueTrack}
+          onRelocateTrack={handleRelocateTrack}
+          onRemoveTrack={handleRequestRemoveTrack}
           onOpenContextMenu={handleOpenListContextMenu}
         />
       )}
@@ -1412,16 +1569,35 @@ export const LibraryView: React.FC = () => {
             const t = radialTarget.track;
             setRadialTarget(null);
             if (actionId === 'play') {
-              void playTrack(t);
+              if (isTrackPlayable(t)) void playTrack(t);
+            } else if (actionId === 'next') {
+              if (isTrackPlayable(t)) void addToQueue(t, true);
+            } else if (actionId === 'locate') {
+              void relocateTrackFile(t.id);
+            } else if (actionId === 'fav') {
+              void toggleFavorite(t.id);
+            } else if (actionId === 'playcard') {
+              openAddToPlayCardModal([t.id]);
+            } else if (actionId === 'details') {
+              openTrackDetails(t.id);
             }
-            else if (actionId === 'next') void addToQueue(t, true);
-            else if (actionId === 'fav') void toggleFavorite(t.id);
-            else if (actionId === 'playcard') openAddToPlayCardModal([t.id]);
-            else if (actionId === 'details') openTrackDetails(t.id);
           }}
           items={[
-            { id: 'play', label: 'Play', icon: <Play /> },
-            { id: 'next', label: 'Play Next', icon: <ListPlus /> },
+            {
+              id: 'play',
+              label: isTrackPlayable(radialTarget.track) ? 'Play' : 'Unavailable',
+              icon: <Play />,
+              disabled: !isTrackPlayable(radialTarget.track),
+            },
+            {
+              id: 'next',
+              label: 'Play Next',
+              icon: <ListPlus />,
+              disabled: !isTrackPlayable(radialTarget.track),
+            },
+            ...(!isTrackPlayable(radialTarget.track)
+              ? [{ id: 'locate', label: 'Locate File', icon: <FolderSearch /> }]
+              : []),
             {
               id: 'fav',
               label: radialTarget.track.isFavorite ? 'Unfavorite' : 'Favorite',
@@ -1463,18 +1639,27 @@ export const LibraryView: React.FC = () => {
             }
 
             const t = target.track;
-            if (actionId === 'play-track') void playTrack(t);
-            else if (actionId === 'play-collection-here') {
+            if (actionId === 'play-track') {
+              if (isTrackPlayable(t)) void playTrack(t);
+            } else if (actionId === 'play-collection-here') {
               const idx = Math.max(
                 0,
                 target.collectionTracks.findIndex((item) => item.id === t.id)
               );
               playCollection(target.collectionTracks, idx);
-            } else if (actionId === 'next') void addToQueue(t, true);
-            else if (actionId === 'queue') void addToQueue(t, false);
-            else if (actionId === 'fav') void toggleFavorite(t.id);
-            else if (actionId === 'playcard') openAddToPlayCardModal([t.id]);
-            else if (actionId === 'details') openTrackDetails(t.id);
+            } else if (actionId === 'next') {
+              if (isTrackPlayable(t)) void addToQueue(t, true);
+            } else if (actionId === 'queue') {
+              if (isTrackPlayable(t)) void addToQueue(t, false);
+            } else if (actionId === 'locate') {
+              void relocateTrackFile(t.id);
+            } else if (actionId === 'fav') {
+              void toggleFavorite(t.id);
+            } else if (actionId === 'playcard') {
+              openAddToPlayCardModal([t.id]);
+            } else if (actionId === 'details') {
+              openTrackDetails(t.id);
+            }
           }}
           items={
             collectionRadialTarget.kind === 'collection'
@@ -1483,12 +1668,13 @@ export const LibraryView: React.FC = () => {
                   const isExpanded = isAlbum
                     ? expandedAlbumKey === collectionRadialTarget.key
                     : expandedArtistKey === collectionRadialTarget.key;
+                  const hasPlayable = collectionRadialTarget.tracks.some(isTrackPlayable);
                   return [
                     {
                       id: 'play-collection',
                       label: isAlbum ? 'Play Album' : 'Play Artist',
                       icon: <Play />,
-                      disabled: collectionRadialTarget.tracks.length === 0,
+                      disabled: !hasPlayable,
                     },
                     {
                       id: 'toggle-branch',
@@ -1499,13 +1685,13 @@ export const LibraryView: React.FC = () => {
                       id: 'queue-next',
                       label: 'Play Next',
                       icon: <ListPlus />,
-                      disabled: collectionRadialTarget.tracks.length === 0,
+                      disabled: !hasPlayable,
                     },
                     {
                       id: 'queue-end',
                       label: 'Add Queue',
                       icon: <ListEnd />,
-                      disabled: collectionRadialTarget.tracks.length === 0,
+                      disabled: !hasPlayable,
                     },
                     {
                       id: 'playcard',
@@ -1516,7 +1702,14 @@ export const LibraryView: React.FC = () => {
                   ];
                 })()
               : [
-                  { id: 'play-track', label: 'Play Track', icon: <Play /> },
+                  {
+                    id: 'play-track',
+                    label: isTrackPlayable(collectionRadialTarget.track)
+                      ? 'Play Track'
+                      : 'Unavailable',
+                    icon: <Play />,
+                    disabled: !isTrackPlayable(collectionRadialTarget.track),
+                  },
                   {
                     id: 'play-collection-here',
                     label:
@@ -1524,9 +1717,23 @@ export const LibraryView: React.FC = () => {
                         ? 'Play Album'
                         : 'Play Artist',
                     icon: <Disc3 />,
+                    disabled: !collectionRadialTarget.collectionTracks.some(isTrackPlayable),
                   },
-                  { id: 'next', label: 'Play Next', icon: <ListPlus /> },
-                  { id: 'queue', label: 'Add Queue', icon: <ListEnd /> },
+                  {
+                    id: 'next',
+                    label: 'Play Next',
+                    icon: <ListPlus />,
+                    disabled: !isTrackPlayable(collectionRadialTarget.track),
+                  },
+                  {
+                    id: 'queue',
+                    label: 'Add Queue',
+                    icon: <ListEnd />,
+                    disabled: !isTrackPlayable(collectionRadialTarget.track),
+                  },
+                  ...(!isTrackPlayable(collectionRadialTarget.track)
+                    ? [{ id: 'locate', label: 'Locate File', icon: <FolderSearch /> }]
+                    : []),
                   {
                     id: 'fav',
                     label: collectionRadialTarget.track.isFavorite ? 'Unfavorite' : 'Favorite',
@@ -1549,6 +1756,7 @@ export const LibraryView: React.FC = () => {
         onToggleFavorite={(t) => void toggleFavorite(t.id)}
         onInspect={(t) => openTrackDetails(t.id)}
         onReveal={(t) => void revealTrackInFolder(t.id)}
+        onRelocate={(t) => void relocateTrackFile(t.id)}
         onRemoveFromIndex={(t) => setConfirmRemoveTrackId(t.id)}
       />
     </div>

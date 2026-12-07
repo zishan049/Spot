@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useLibraryStore } from '../../stores/useLibraryStore';
+import { formatTrackAvailabilityLabel, isTrackPlayable } from '../../utils/queue';
 import { resolveFormatLabel, type AudioProperties, type TrackRow } from '../../types';
 
 export const VIRTUALIZE_TRACK_THRESHOLD = 400;
@@ -178,7 +179,8 @@ const LibraryTrackTile: React.FC<LibraryTrackTileProps> = memo(({
   onHoldCancel,
 }) => {
   const tilePlaying = isCurrent && isPlaying;
-  const isUnavailable = track.availability !== 'available';
+  const isUnavailable = !isTrackPlayable(track);
+  const availabilityLabel = formatTrackAvailabilityLabel(track.availability);
   const specLabel = isUnavailable ? 'OFFLINE' : formatGridCodecSpec(track.audio);
 
   return (
@@ -188,6 +190,7 @@ const LibraryTrackTile: React.FC<LibraryTrackTileProps> = memo(({
       data-playing={tilePlaying || undefined}
       data-fav={track.isFavorite || undefined}
       data-unavailable={isUnavailable || undefined}
+      aria-label={isUnavailable ? `${track.title} (${availabilityLabel})` : undefined}
       onContextMenu={(e) => onContextMenu(e, track)}
       onPointerDown={(e) => onHoldStart(e, track)}
       onPointerMove={onHoldCancel}
@@ -202,14 +205,24 @@ const LibraryTrackTile: React.FC<LibraryTrackTileProps> = memo(({
           label={track.album || track.title}
           eager={eager}
         />
-        <button
-          type="button"
-          onClick={() => onPlayOrToggle(track, isCurrent)}
-          aria-label={tilePlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-          className="spot-grid-hit"
-        >
-          <span className="spot-grid-playbadge" aria-hidden="true" />
-        </button>
+        {isUnavailable ? (
+          <span
+            role="status"
+            title={track.lastError ?? `${availabilityLabel}: moved or deleted`}
+            className="spot-grid-unavailable-badge"
+          >
+            {availabilityLabel}
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onPlayOrToggle(track, isCurrent)}
+            aria-label={tilePlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+            className="spot-grid-hit"
+          >
+            <span className="spot-grid-playbadge" aria-hidden="true" />
+          </button>
+        )}
         {specLabel && (
           <span className="spot-grid-spec" aria-hidden="true">
             {specLabel}

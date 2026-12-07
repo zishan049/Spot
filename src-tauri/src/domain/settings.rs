@@ -150,6 +150,8 @@ pub struct AppSettings {
     pub transcribe_language: String,
     #[serde(default)]
     pub transcribe_model: Option<String>,
+    #[serde(default)]
+    pub last_seen_version: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -185,6 +187,7 @@ impl Default for AppSettings {
             gpu_only_transcription: true,
             transcribe_language: default_transcribe_language(),
             transcribe_model: None,
+            last_seen_version: None,
         }
     }
 }

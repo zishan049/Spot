@@ -7,14 +7,17 @@ import {
   type AppSettings,
   type ArtistSummary,
   type AudioDeviceDescriptor,
+  type AvailabilityReconcileResult,
   type BatchTranscribeProgressPayload,
   type LibrarySource,
   type LyricsDocument,
   type PlayCard,
   type PlayCardArtworkMode,
   type PlaybackHistoryItem,
+  type AppReleaseNote,
   type PlaybackPositionPayload,
   type PlaybackStatus,
+  type ReleaseNotesCatalog,
   type RepeatMode,
   type ScanProgressPayload,
   type ScanResultSummary,
@@ -100,6 +103,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gpuOnlyTranscription: true,
   transcribeLanguage: 'auto',
   transcribeModel: null,
+  lastSeenVersion: null,
 };
 
 export const appCommands = {
@@ -138,6 +142,10 @@ export const libraryCommands = {
     invokeTyped<string | null>('get_track_artwork_path', { trackId }),
   removeTrackFromLibrary: (trackId: string) =>
     invokeTyped<void>('remove_track_from_library', { trackId }),
+  verifyAvailability: () =>
+    invokeTyped<AvailabilityReconcileResult>('verify_library_availability'),
+  relocateTrackFile: (trackId: string) =>
+    invokeTyped<TrackRow | null>('relocate_track_file', { trackId }),
   revealTrackInFolder: (trackId: string) =>
     invokeTyped<void>('reveal_track_in_folder', { trackId }),
   clearArtworkCache: () => invokeTyped<number>('clear_artwork_cache_cmd'),
@@ -292,6 +300,13 @@ export const lyricsCommands = {
   cancelBatchTranscribe: () => invokeTyped<void>('cancel_batch_transcribe'),
   getBatchTranscribeStatus: () =>
     invokeTyped<BatchTranscribeProgressPayload | null>('get_batch_transcribe_status'),
+};
+
+export const releaseNotesCommands = {
+  list: (forceRefresh = false) =>
+    invokeTyped<ReleaseNotesCatalog>('list_release_notes', { forceRefresh }),
+  getForVersion: (version: string, forceRefresh = false) =>
+    invokeTyped<AppReleaseNote>('get_release_note_for_version', { version, forceRefresh }),
 };
 
 export const EVENTS = {

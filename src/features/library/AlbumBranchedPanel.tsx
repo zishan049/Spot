@@ -1,9 +1,10 @@
 import React, { useMemo } from 'react';
-import { Disc3, MoreHorizontal, Pause, Play, User, X } from 'lucide-react';
+import { AlertTriangle, Disc3, MoreHorizontal, Pause, Play, User, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { BranchedMenu, type BranchedMenuItem } from '../../components/ui/BranchedMenu';
 import { FavoriteHeartButton } from '../../components/ui/FavoriteHeartButton';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
+import { formatTrackAvailabilityLabel, isTrackPlayable } from '../../utils/queue';
 import type { TrackRow } from '../../types';
 
 export type CollectionKind = 'album' | 'artist';
@@ -57,6 +58,7 @@ export const CollectionBranchedPanel: React.FC<CollectionBranchedPanelProps> = (
   onClose,
 }) => {
   const trackMap = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
+  const hasPlayableTracks = useMemo(() => tracks.some(isTrackPlayable), [tracks]);
   const isAlbum = kind === 'album';
   const playActionLabel = isAlbum ? 'Play Album' : 'Play Artist';
   const playAriaLabel = isAlbum ? `Play album ${title}` : `Play artist ${title}`;
@@ -75,16 +77,22 @@ export const CollectionBranchedPanel: React.FC<CollectionBranchedPanelProps> = (
           <User className="w-4 h-4 text-[var(--accent)]" />
         ),
         children: tracks.map((t, index) => {
+          const trackPlayable = isTrackPlayable(t);
           const trackIsCurrent = currentTrackId === t.id;
           const trackIsPlaying = trackIsCurrent && isPlaying;
           const num = isAlbum ? (t.trackNumber ?? index + 1) : index + 1;
-          const metaBadge = isAlbum
-            ? t.audio.codec?.toUpperCase() || t.audio.fileExtension?.toUpperCase() || ''
-            : t.album;
+          const metaBadge = !trackPlayable
+            ? formatTrackAvailabilityLabel(t.availability)
+            : isAlbum
+              ? t.audio.codec?.toUpperCase() || t.audio.fileExtension?.toUpperCase() || ''
+              : t.album;
           return {
             value: t.id,
             label: `${num}. ${t.title}`,
-            icon: trackIsPlaying ? (
+            disabled: !trackPlayable,
+            icon: !trackPlayable ? (
+              <AlertTriangle className="w-3.5 h-3.5 text-[var(--warning)]" />
+            ) : trackIsPlaying ? (
               <Pause className="w-3.5 h-3.5 text-[var(--accent)]" />
             ) : (
               <Play className="w-3.5 h-3.5" />
@@ -126,10 +134,10 @@ export const CollectionBranchedPanel: React.FC<CollectionBranchedPanelProps> = (
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            disabled={tracks.length === 0}
+            disabled={!hasPlayableTracks}
             onClick={() => onPlayCollection(tracks)}
             aria-label={playAriaLabel}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[var(--radius-pill)] bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[var(--radius-pill)] bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold hover:bg-[var(--accent-hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
             <span>{playActionLabel}</span>
@@ -171,7 +179,7 @@ export const CollectionBranchedPanel: React.FC<CollectionBranchedPanelProps> = (
           className="!max-w-full"
           onSelect={(val) => {
             const track = trackMap.get(val);
-            if (track) onPlayOrToggleTrack(track);
+            if (track && isTrackPlayable(track)) onPlayOrToggleTrack(track);
           }}
           onItemContextMenu={(kid, e) => {
             const track = trackMap.get(kid.value);

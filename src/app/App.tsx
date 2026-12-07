@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { AppShell, RoutePane } from '../components/layout/AppShell';
 import { FullPlayer } from '../components/player/FullPlayer';
+import { ReleaseNotesModal } from '../components/feedback/ReleaseNotesModal';
 import { UpdateNotice } from '../components/feedback/UpdateNotice';
 import {
   AppLoadingScreen,
@@ -15,6 +16,8 @@ import { usePlayCardsStore } from '../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useUpdaterStore } from '../stores/useUpdaterStore';
+import { useReleaseNotesStore } from '../stores/useReleaseNotesStore';
+import { normalizeVersionInput } from '../data/bundledReleaseNotes';
 import { hydrateStoresFromSettings } from '../stores/hydratePreferences';
 import { handleSpotKeyDown } from '../utils/shortcuts';
 import {
@@ -49,12 +52,17 @@ export const App: React.FC = () => {
   const bootstrap = useAppStore((s) => s.bootstrap);
   const setSplashRevealStage = useAppStore((s) => s.setSplashRevealStage);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
+  const updateSettings = useSettingsStore((s) => s.updateSettings);
   const settingsLoaded = useSettingsStore((s) => s.loaded);
+  const health = useAppStore((s) => s.health);
   const activeTheme = useSettingsStore((s) => s.settings.theme);
   const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
   const autoCheckUpdates = useSettingsStore((s) => s.settings.autoCheckUpdates);
   const autoTranscribeLyrics = useSettingsStore((s) => s.settings.autoTranscribeLyrics);
   const onboardingCompleted = useSettingsStore((s) => s.settings.onboardingCompleted);
+  const lastSeenVersion = useSettingsStore((s) => s.settings.lastSeenVersion);
+  const updaterCurrentVersion = useUpdaterStore((s) => s.currentVersion);
+  const whatsNewDismissedInSession = useReleaseNotesStore((s) => s.whatsNewDismissedInSession);
   const currentTrack = usePlaybackStore((s) => s.currentTrack);
   const isPreparingModel = useLyricsStore((s) => s.isPreparingModel);
   const bootUpdateHeld = useUpdaterStore(
@@ -62,7 +70,9 @@ export const App: React.FC = () => {
   );
   const hasAutoCheckedUpdatesRef = useRef(false);
   const hasAutoPreparedModelRef = useRef(false);
+  const hasEvaluatedWhatsNewRef = useRef(false);
 
+  const [bootHydrated, setBootHydrated] = useState(false);
   const [startupReady, setStartupReady] = useState<boolean>(() => !isTauriRuntime());
   const [minSettleElapsed, setMinSettleElapsed] = useState<boolean>(() => !isTauriRuntime());
   const [minSplashElapsed, setMinSplashElapsed] = useState<boolean>(() => !isTauriRuntime());
@@ -109,6 +119,7 @@ export const App: React.FC = () => {
         useUpdaterStore.getState().initVersion(),
       ]);
       if (active) {
+        setBootHydrated(true);
         setStartupReady(true);
         if (prefersReducedMotion) {
           setMinSettleElapsed(true);
@@ -143,6 +154,45 @@ export const App: React.FC = () => {
         .runBootAutoUpdate(() => isBootSplashShownRef.current);
     }
   }, [autoCheckUpdates, settingsLoaded]);
+
+  useEffect(() => {
+    if (
+      hasEvaluatedWhatsNewRef.current ||
+      !bootHydrated ||
+      !settingsLoaded ||
+      showBootSplash ||
+      !onboardingCompleted
+    ) {
+      return;
+    }
+    const rawVersion = isTauriRuntime()
+      ? (health?.appVersion ?? updaterCurrentVersion)
+      : updaterCurrentVersion;
+    const runningVersion = normalizeVersionInput(rawVersion) || '0.1.5';
+    const releaseNotesStore = useReleaseNotesStore.getState();
+    releaseNotesStore.setCurrentVersion(runningVersion);
+    hasEvaluatedWhatsNewRef.current = true;
+
+    if (lastSeenVersion === null) {
+      void updateSettings({ lastSeenVersion: runningVersion });
+      return;
+    }
+
+    const seenNormalized = normalizeVersionInput(lastSeenVersion);
+    if (seenNormalized !== runningVersion && !whatsNewDismissedInSession) {
+      releaseNotesStore.openWhatsNew(runningVersion);
+    }
+  }, [
+    bootHydrated,
+    settingsLoaded,
+    showBootSplash,
+    onboardingCompleted,
+    lastSeenVersion,
+    health?.appVersion,
+    updaterCurrentVersion,
+    whatsNewDismissedInSession,
+    updateSettings,
+  ]);
 
   useEffect(() => {
     if (!onboardingCompleted) {
@@ -215,9 +265,23 @@ export const App: React.FC = () => {
     };
 
     void setupListeners();
+
+    let lastVerifyMs = 0;
+    const triggerAvailabilityVerify = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastVerifyMs < 2500) return;
+      lastVerifyMs = now;
+      void useLibraryStore.getState().verifyAvailability();
+    };
+    window.addEventListener('focus', triggerAvailabilityVerify);
+    document.addEventListener('visibilitychange', triggerAvailabilityVerify);
+
     return () => {
       cancelled = true;
       for (const u of unsubs) u();
+      window.removeEventListener('focus', triggerAvailabilityVerify);
+      document.removeEventListener('visibilitychange', triggerAvailabilityVerify);
     };
   }, []);
 
@@ -322,6 +386,7 @@ export const App: React.FC = () => {
       <FullPlayer />
       <AddToPlayCardModal />
       {!showBootSplash && <UpdateNotice />}
+      {!showBootSplash && <ReleaseNotesModal />}
       {settingsLoaded && !showBootSplash && !onboardingCompleted && <FirstLaunchWizard />}
       <AnimatePresence>
         {showBootSplash && <AppLoadingScreen />}

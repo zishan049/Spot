@@ -5,8 +5,8 @@ use crate::domain::playback::{AudioDeviceDescriptor, PlaybackState, PlaybackStat
 use crate::domain::track::TrackRow;
 use crate::errors::{SpotError, SpotErrorCode};
 use crate::events::{
-    PlaybackPositionPayload, EVENT_PLAYBACK_POSITION, EVENT_PLAYBACK_STATE,
-    EVENT_PLAYBACK_TRACK_CHANGED, EVENT_QUEUE_CHANGED,
+    PlaybackPositionPayload, EVENT_LIBRARY_CHANGED, EVENT_PLAYBACK_POSITION,
+    EVENT_PLAYBACK_STATE, EVENT_PLAYBACK_TRACK_CHANGED, EVENT_QUEUE_CHANGED,
 };
 use crate::persistence::database::Database;
 use crate::persistence::playback_repo::PlaybackResumeState;
@@ -229,6 +229,58 @@ impl PlaybackService {
         }
     }
 
+    fn emit_library_changed(&self, reason: &str, track_id: &str) {
+        if let Some(ref app) = *self.app_handle.lock() {
+            let _ = app.emit(
+                EVENT_LIBRARY_CHANGED,
+                serde_json::json!({
+                    "reason": reason,
+                    "trackId": track_id,
+                }),
+            );
+        }
+    }
+
+    fn verify_track_playable_or_mark_missing(&self, track: &TrackRow) -> Result<(), SpotError> {
+        let file_missing = !Path::new(&track.path).is_file();
+        if file_missing {
+            let changed = {
+                let mut db = self.db.lock();
+                db.mark_track_path_missing(
+                    &track.id,
+                    "Track file was moved, renamed, or deleted from its indexed location.",
+                )
+                .unwrap_or(false)
+            };
+            if changed {
+                self.emit_library_changed("track_unavailable", &track.id);
+                self.emit_queue_changed();
+            }
+        }
+
+        if file_missing || track.availability == TrackAvailability::Missing {
+            return Err(SpotError::new(
+                SpotErrorCode::PathNotFound,
+                "Spot cannot play this unavailable track.",
+                format!("The audio file is missing or moved: {}", track.path),
+                "Locate the moved file or rescan your Song Space folders.",
+                true,
+            ));
+        }
+
+        if track.availability == TrackAvailability::UnsupportedCodec {
+            return Err(SpotError::new(
+                SpotErrorCode::UnsupportedCodec,
+                "Spot cannot decode this audio codec.",
+                "This track uses an unsupported codec. The rest of your library is unaffected.",
+                "Play another track or convert the file to FLAC, WAV, MP3, AAC, or Vorbis.",
+                true,
+            ));
+        }
+
+        Ok(())
+    }
+
     fn persist_resume(&self) {
         let model = self.inner.lock().clone();
         let state = PlaybackResumeState {
@@ -306,6 +358,38 @@ impl PlaybackService {
                                 }
                             }
                             DecoderEvent::Failed { generation, reason } => {
+                                let missing_tid = {
+                                    let m = service.inner.lock();
+                                    if m.active_generation == generation {
+                                        m.current_track_id()
+                                    } else {
+                                        None
+                                    }
+                                };
+                                if let Some(ref tid) = missing_tid {
+                                    let track = {
+                                        let guard = service.db.lock();
+                                        guard.get_track_by_id(tid).ok().flatten()
+                                    };
+                                    if let Some(t) = track {
+                                        if !Path::new(&t.path).is_file() {
+                                            let changed = {
+                                                let mut guard = service.db.lock();
+                                                guard
+                                                    .mark_track_path_missing(
+                                                        &t.id,
+                                                        "Track file became unavailable on disk.",
+                                                    )
+                                                    .unwrap_or(false)
+                                            };
+                                            if changed {
+                                                service.emit_library_changed("track_unavailable", &t.id);
+                                                service.emit_queue_changed();
+                                            }
+                                        }
+                                    }
+                                }
+
                                 let should_emit = {
                                     let mut m = service.inner.lock();
                                     if m.active_generation == generation {
@@ -321,12 +405,12 @@ impl PlaybackService {
                                 }
                             }
                             DecoderEvent::Ended { generation } => {
-                                let (matches, completed_tid, next_idx) = {
+                                let (matches, completed_tid, has_next) = {
                                     let m = service.inner.lock();
                                     if m.active_generation != generation {
-                                        (false, None, None)
+                                        (false, None, false)
                                     } else {
-                                        (true, m.current_track_id(), m.next_index(false))
+                                        (true, m.current_track_id(), m.next_index(false).is_some())
                                     }
                                 };
 
@@ -337,8 +421,8 @@ impl PlaybackService {
                                         let _ = guard.record_playback_history(&tid, pos_ms, true);
                                     }
 
-                                    if let Some(idx) = next_idx {
-                                        let _ = service.play_index(idx, 0);
+                                    if has_next {
+                                        let _ = service.advance_to_available(true, false);
                                     } else {
                                         {
                                             let mut m = service.inner.lock();
@@ -417,12 +501,42 @@ impl PlaybackService {
         track_id: &str,
         queue_track_ids: Option<Vec<String>>,
     ) -> Result<PlaybackStatus, SpotError> {
+        let clicked_track = {
+            let db = self.db.lock();
+            db.get_track_by_id(track_id)?
+        };
+        let Some(clicked_track) = clicked_track else {
+            return Err(SpotError::not_found(
+                "Track not found in library.",
+                "This track was removed from Spot's local index.",
+                "Choose another track or rescan your Song Space folders.",
+            ));
+        };
+
+        self.verify_track_playable_or_mark_missing(&clicked_track)?;
+
+        let filtered_queue_ids = queue_track_ids.map(|ids| {
+            let db = self.db.lock();
+            ids.into_iter()
+                .filter(|id| {
+                    if id == track_id {
+                        return true;
+                    }
+                    db.get_track_by_id(id)
+                        .ok()
+                        .flatten()
+                        .map(|t| t.availability == TrackAvailability::Available && Path::new(&t.path).is_file())
+                        .unwrap_or(false)
+                })
+                .collect::<Vec<String>>()
+        });
+
         let active_idx = {
             let mut m = self.inner.lock();
             m.sync_explicit_len();
             let preserved_explicit = m.extract_preserved_explicit(track_id);
 
-            let (combined, idx) = if let Some(new_q) = queue_track_ids {
+            let (combined, idx) = if let Some(new_q) = filtered_queue_ids {
                 if let Some(pos) = new_q.iter().position(|id| id == track_id) {
                     let mut items = Vec::with_capacity(new_q.len() + preserved_explicit.len());
                     for id in &new_q[..pos] {
@@ -478,7 +592,6 @@ impl PlaybackService {
                 ));
             }
             m.sync_explicit_len();
-            m.current_index = Some(index);
             m.queue_explicit[index] = false;
             m.queue[index].clone()
         };
@@ -496,54 +609,17 @@ impl PlaybackService {
             ));
         };
 
-        let p = Path::new(&track.path);
-        if !p.exists() || track.availability == TrackAvailability::Missing {
-            let msg = format!(
-                "This file is in your library, but its location is unavailable: {}",
-                track.path
-            );
-            {
-                let mut m = self.inner.lock();
-                m.state = PlaybackState::Error;
-                m.error_message = Some(msg.clone());
-            }
-            self.emit_track_changed(Some(&track));
-            self.emit_state();
-            return Err(SpotError::new(
-                SpotErrorCode::PathNotFound,
-                "Spot cannot play this track because the file is missing.",
-                msg,
-                "Reconnect the drive, restore the file, or rescan Song Space.",
-                true,
-            ));
+        if let Err(err) = self.verify_track_playable_or_mark_missing(&track) {
+            return Err(err);
         }
 
-        if track.availability == TrackAvailability::UnsupportedCodec {
-            let msg = "This track uses an unsupported codec. The rest of your library is unaffected."
-                .to_string();
-            {
-                let mut m = self.inner.lock();
-                m.state = PlaybackState::Error;
-                m.error_message = Some(msg.clone());
-            }
-            self.emit_track_changed(Some(&track));
-            self.emit_state();
-            return Err(SpotError::new(
-                SpotErrorCode::UnsupportedCodec,
-                "Spot cannot decode this audio codec.",
-                msg,
-                "Play another track or convert the file to FLAC, WAV, MP3, AAC, or Vorbis.",
-                true,
-            ));
-        }
-
-        // Set Playing + commit active_generation under lock before/with engine dispatch
-        // so fast decoders emitting DecoderEvent::Loaded never race behind active_generation.
+        // Commit active index & playing state only after verifying the file is available
         {
             let mut m = self.inner.lock();
+            m.current_index = Some(index);
             m.state = PlaybackState::Playing;
             m.error_message = None;
-            let gen = self.engine.play_file(p, start_pos_ms, false);
+            let gen = self.engine.play_file(Path::new(&track.path), start_pos_ms, false);
             m.active_generation = gen;
         }
         self.emit_track_changed(Some(&track));
@@ -579,14 +655,20 @@ impl PlaybackService {
             ));
         };
 
-        let exists = { self.db.lock().get_track_by_id(&tid)?.is_some() };
-        if !exists {
+        let current_track = { self.db.lock().get_track_by_id(&tid)? };
+        let Some(track) = current_track else {
             self.reconcile_queue_with_db();
             return Err(SpotError::not_found(
                 "Track not found in library.",
                 "This track was removed from Spot's local index.",
                 "Choose another track or rescan your Song Space folders.",
             ));
+        };
+
+        if let Err(err) = self.verify_track_playable_or_mark_missing(&track) {
+            self.engine.stop();
+            self.reconcile_queue_with_db();
+            return Err(err);
         }
 
         if self.engine.duration_ms() == 0 || state == PlaybackState::Idle || state == PlaybackState::Completed {
@@ -646,12 +728,87 @@ impl PlaybackService {
         Ok(self.status())
     }
 
-    pub fn next(&self) -> Result<PlaybackStatus, SpotError> {
-        let next_idx = self.inner.lock().next_index(true);
-        match next_idx {
-            Some(idx) => self.play_index(idx, 0),
-            None => Ok(self.stop()),
+    fn advance_to_available(
+        &self,
+        step_forward: bool,
+        manual: bool,
+    ) -> Result<PlaybackStatus, SpotError> {
+        let candidate_indices: Vec<usize> = {
+            let m = self.inner.lock();
+            if m.queue.is_empty() {
+                return Ok(if manual { self.status() } else { self.stop() });
+            }
+
+            if step_forward {
+                let first = match m.next_index(manual) {
+                    Some(idx) => idx,
+                    None => return Ok(if manual { self.stop() } else { self.stop() }),
+                };
+                if !manual && m.repeat_mode == RepeatMode::One {
+                    vec![first]
+                } else {
+                    let len = m.queue.len();
+                    let cur = m.current_index;
+                    let mut order = Vec::with_capacity(len);
+                    order.push(first);
+                    if m.repeat_mode == RepeatMode::All || m.shuffle {
+                        for offset in 1..len {
+                            let idx = (first + offset) % len;
+                            if Some(idx) != cur {
+                                order.push(idx);
+                            }
+                        }
+                    } else {
+                        for idx in (first + 1)..len {
+                            order.push(idx);
+                        }
+                    }
+                    order
+                }
+            } else {
+                let cur = m.current_index.unwrap_or(0);
+                let mut order = Vec::with_capacity(m.queue.len());
+                for idx in (0..cur).rev() {
+                    order.push(idx);
+                }
+                if m.repeat_mode == RepeatMode::All {
+                    for idx in (cur + 1..m.queue.len()).rev() {
+                        order.push(idx);
+                    }
+                }
+                if order.is_empty() && cur == 0 {
+                    order.push(0);
+                }
+                order
+            }
+        };
+
+        for idx in candidate_indices {
+            if let Ok(status) = self.play_index(idx, 0) {
+                return Ok(status);
+            }
         }
+
+        // No playable tracks remained in the queue direction
+        self.engine.stop();
+        {
+            let mut m = self.inner.lock();
+            m.state = if manual {
+                PlaybackState::Idle
+            } else {
+                PlaybackState::Completed
+            };
+            m.error_message = Some(
+                "Skipped unavailable tracks; no playable tracks remain in queue.".to_string(),
+            );
+        }
+        self.persist_resume();
+        self.emit_state();
+        Ok(self.status())
+    }
+
+    pub fn next(&self) -> Result<PlaybackStatus, SpotError> {
+        self.advance_to_available(true, true)
     }
 
     pub fn previous(&self) -> Result<PlaybackStatus, SpotError> {
@@ -659,11 +816,7 @@ impl PlaybackService {
         if self.engine.position_ms() > 3000 {
             return self.seek(0);
         }
-        let prev_idx = self.inner.lock().prev_index();
-        match prev_idx {
-            Some(idx) => self.play_index(idx, 0),
-            None => Ok(self.status()),
-        }
+        self.advance_to_available(false, true)
     }
 
     pub fn set_volume(&self, volume: f32) -> PlaybackStatus {
@@ -698,7 +851,21 @@ impl PlaybackService {
         self.engine.list_devices()
     }
 
-    pub fn add_to_queue(&self, track_id: &str, play_next: bool) {
+    pub fn add_to_queue(&self, track_id: &str, play_next: bool) -> Result<(), SpotError> {
+        let track = {
+            let db = self.db.lock();
+            db.get_track_by_id(track_id)?
+        };
+        let Some(track) = track else {
+            return Err(SpotError::not_found(
+                "Track not found in library.",
+                "This track is not in Spot's local index.",
+                "Rescan your Song Space folders.",
+            ));
+        };
+
+        self.verify_track_playable_or_mark_missing(&track)?;
+
         {
             let mut m = self.inner.lock();
             m.sync_explicit_len();
@@ -722,6 +889,7 @@ impl PlaybackService {
         self.persist_resume();
         self.emit_queue_changed();
         self.emit_state();
+        Ok(())
     }
 
     pub fn remove_from_queue(&self, index: usize) {
@@ -846,7 +1014,7 @@ impl PlaybackService {
             (m.queue.clone(), m.current_track_id())
         };
 
-        let existing_ids: std::collections::HashSet<String> = {
+        let (existing_ids, active_became_unavailable) = {
             let db = self.db.lock();
             let mut set = std::collections::HashSet::new();
             for id in &old_queue {
@@ -854,12 +1022,18 @@ impl PlaybackService {
                     set.insert(id.clone());
                 }
             }
+            let mut active_bad = false;
             if let Some(ref cur) = prev_current_id {
-                if db.get_track_by_id(cur).ok().flatten().is_some() {
+                if let Some(cur_row) = db.get_track_by_id(cur).ok().flatten() {
                     set.insert(cur.clone());
+                    if cur_row.availability != TrackAvailability::Available
+                        || !Path::new(&cur_row.path).is_file()
+                    {
+                        active_bad = true;
+                    }
                 }
             }
-            set
+            (set, active_bad)
         };
 
         let new_queue: Vec<String> = old_queue
@@ -872,9 +1046,13 @@ impl PlaybackService {
         let active_removed = prev_current_id
             .as_ref()
             .map(|id| !existing_ids.contains(id))
-            .unwrap_or(false);
+            .unwrap_or(false)
+            || active_became_unavailable;
 
         if !queue_changed && !active_removed {
+            if !new_queue.is_empty() {
+                self.emit_queue_changed();
+            }
             return;
         }
 
@@ -907,7 +1085,7 @@ impl PlaybackService {
             }
         }
 
-        if queue_changed {
+        if queue_changed || !new_queue.is_empty() {
             self.persist_queue();
             self.emit_queue_changed();
         }
@@ -1119,8 +1297,8 @@ mod tests {
         svc.play_track(&id1, Some(vec![id1.clone(), id2.clone(), id3.clone()]))
             .unwrap();
         // Add to Queue (id4) and Play Next (id3): explicit tracks go ahead of context [id2, id3]
-        svc.add_to_queue(&id4, false);
-        svc.add_to_queue(&id3, true);
+        svc.add_to_queue(&id4, false).unwrap();
+        svc.add_to_queue(&id3, true).unwrap();
 
         let q_ids: Vec<String> = svc.queue_tracks().into_iter().map(|t| t.id).collect();
         assert_eq!(q_ids, vec![id1.clone(), id3.clone(), id4.clone(), id2.clone(), id3.clone()]);
@@ -1154,5 +1332,75 @@ mod tests {
         assert_eq!(svc.status().state, PlaybackState::Idle);
         drop(svc);
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn unavailable_tracks_cannot_play_or_queue_and_next_auto_skips() {
+        let root = std::env::temp_dir().join("spot_unavailable_playback_guard_test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let f1 = root.join("01_Keep.wav");
+        let f2 = root.join("02_Gone.wav");
+        let f3 = root.join("03_NextKeep.wav");
+        write_wav(&f1);
+        write_wav(&f2);
+        write_wav(&f3);
+
+        let mut db = Database::open_in_memory().unwrap();
+        let src = db.add_library_source(&root).unwrap();
+        let scanner = LibraryScanner::new();
+        let out = scanner.scan_sources(&[(src.id.clone(), root.clone())], &HashMap::new(), |_| {});
+        db.apply_scan_outcome("job_unavail", &[src.id], &out).unwrap();
+
+        let tracks = db
+            .query_tracks(&crate::persistence::library_repo::TrackQueryFilter {
+                sort_by: Some("title".to_string()),
+                order: Some("asc".to_string()),
+                availability: None,
+                source_id: None,
+                format: None,
+                favorites_only: None,
+                limit: None,
+                offset: None,
+            })
+            .unwrap();
+        let id1 = tracks[0].id.clone();
+        let id2 = tracks[1].id.clone();
+        let id3 = tracks[2].id.clone();
+
+        let shared_db = Arc::new(Mutex::new(db));
+        let svc = PlaybackService::new_headless(shared_db.clone());
+
+        // Queue [id1, id2, id3] starting at id1
+        svc.play_track(&id1, Some(vec![id1.clone(), id2.clone(), id3.clone()]))
+            .unwrap();
+
+        // Delete id2 on disk while it sits next in Queue
+        std::fs::remove_file(&f2).unwrap();
+
+        // Trying to queue deleted id2 must fail AND mark id2 Missing in DB
+        assert!(svc.add_to_queue(&id2, false).is_err());
+        assert_eq!(
+            shared_db.lock().get_track_by_id(&id2).unwrap().unwrap().availability,
+            TrackAvailability::Missing
+        );
+
+        // Trying to directly play id2 must also be refused
+        assert!(svc.play_track(&id2, None).is_err());
+
+        // Calling next() skips unavailable id2 and plays id3 seamlessly
+        let next_status = svc.next().unwrap();
+        assert_eq!(next_status.current_track_id.as_deref(), Some(id3.as_str()));
+        assert_eq!(next_status.state, PlaybackState::Playing);
+
+        // Deleting currently active id3 and reconciling stops active playback cleanly
+        std::fs::remove_file(&f3).unwrap();
+        shared_db.lock().reconcile_library_availability().unwrap();
+        svc.reconcile_queue_with_db();
+        assert_eq!(svc.status().state, PlaybackState::Idle);
+        assert!(svc.resume().is_err());
+
+        drop(svc);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

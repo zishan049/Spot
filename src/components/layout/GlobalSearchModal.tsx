@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Disc3,
   FolderOpen,
+  FolderSearch,
+  History,
   Info,
   Library,
   ListPlus,
@@ -12,11 +15,14 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { isTauriRuntime, libraryCommands } from '../../services/ipc';
+import { formatTrackAvailabilityLabel, isTrackPlayable } from '../../utils/queue';
 import { useAppStore } from '../../stores/useAppStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
+import { useReleaseNotesStore } from '../../stores/useReleaseNotesStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import { isValidVersionTag, normalizeVersionInput } from '../../data/bundledReleaseNotes';
 import { TrackArtwork } from '../library/TrackArtwork';
 import { AudioFormatBadge } from '../badges/AudioFormatBadge';
 import { RubberSegment } from '../ui/RubberSegment';
@@ -26,24 +32,28 @@ import type { TrackRow } from '../../types';
 
 type SearchScope = 'all' | 'tracks' | 'albums' | 'artists' | 'playcards';
 
-/**
- * Dropdown Global Search Modal anchored smoothly directly under the top Search pill.
- * Replaces dedicated full-page Search navigation.
- */
-export const GlobalSearchModal: React.FC = () => {
+interface GlobalSearchModalContentProps {
+  reducedMotion: boolean;
+}
+
+const GlobalSearchModalContent: React.FC<GlobalSearchModalContentProps> = ({ reducedMotion }) => {
   const inputRef = useRef<HTMLInputElement>(null);
-  const {
-    isSearchOpen,
-    closeSearch,
-    navigate,
-    openLibraryBranch,
-    openTrackDetails,
-    setFullPlayerOpen,
-  } = useAppStore();
-  const { tracks: localTracks, albums, artists } = useLibraryStore();
-  const { playcards, selectPlayCard } = usePlayCardsStore();
-  const { playTrack, addToQueue } = usePlaybackStore();
-  const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
+  const closeSearch = useAppStore((s) => s.closeSearch);
+  const navigate = useAppStore((s) => s.navigate);
+  const openLibraryBranch = useAppStore((s) => s.openLibraryBranch);
+  const openTrackDetails = useAppStore((s) => s.openTrackDetails);
+  const setFullPlayerOpen = useAppStore((s) => s.setFullPlayerOpen);
+  const localTracks = useLibraryStore((s) => s.tracks);
+  const albums = useLibraryStore((s) => s.albums);
+  const artists = useLibraryStore((s) => s.artists);
+  const relocateTrackFile = useLibraryStore((s) => s.relocateTrackFile);
+  const playcards = usePlayCardsStore((s) => s.playcards);
+  const selectPlayCard = usePlayCardsStore((s) => s.selectPlayCard);
+  const playTrack = usePlaybackStore((s) => s.playTrack);
+  const addToQueue = usePlaybackStore((s) => s.addToQueue);
+  const releases = useReleaseNotesStore((s) => s.releases);
+  const currentAppVersion = useReleaseNotesStore((s) => s.currentVersion);
+  const openReleaseNotesForVersion = useReleaseNotesStore((s) => s.openForVersion);
 
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<SearchScope>('all');
@@ -51,8 +61,6 @@ export const GlobalSearchModal: React.FC = () => {
   const [isSearching, setIsSearching] = useState(false);
 
   useEffect(() => {
-    if (!isSearchOpen) return;
-    setQuery('');
     const t = window.setTimeout(() => inputRef.current?.focus(), 40);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -65,7 +73,7 @@ export const GlobalSearchModal: React.FC = () => {
       window.clearTimeout(t);
       window.removeEventListener('keydown', onKey);
     };
-  }, [isSearchOpen, closeSearch]);
+  }, [closeSearch]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -124,24 +132,73 @@ export const GlobalSearchModal: React.FC = () => {
     );
   }, [query, playcards]);
 
+  const matchingReleases = useMemo(() => {
+    const trimmed = query.trim();
+    const lower = trimmed.toLowerCase();
+    if (!lower) return [];
+
+    const isReleaseKeyword =
+      /(?:^|\s)(?:release|releases|changelog|what'?s new|notes|version|v\d)/i.test(trimmed);
+    const normQuery = normalizeVersionInput(trimmed);
+    const looksLikeVersion =
+      /^v?\d+(?:\.\d+){0,2}(?:-[a-z0-9.]+)?$/i.test(trimmed) && isValidVersionTag(normQuery);
+
+    const directMatches = releases.filter((rel) => {
+      const relVer = normalizeVersionInput(rel.version).toLowerCase();
+      const normLower = normQuery.toLowerCase();
+      return (
+        relVer.includes(normLower) ||
+        rel.tag.toLowerCase().includes(lower) ||
+        rel.title.toLowerCase().includes(lower) ||
+        (isReleaseKeyword && rel.body.toLowerCase().includes(lower))
+      );
+    });
+
+    if (directMatches.length > 0) {
+      return directMatches.slice(0, 4);
+    }
+
+    if (isReleaseKeyword && !looksLikeVersion) {
+      return releases.slice(0, 3);
+    }
+
+    if (looksLikeVersion) {
+      return [
+        {
+          version: normQuery,
+          tag: `v${normQuery}`,
+          title: `Spot v${normQuery}`,
+          publishedAt: null,
+          body: `Look up release notes for Spot v${normQuery}`,
+          source: 'lookup',
+          htmlUrl: null,
+          isPrerelease: normQuery.includes('-'),
+        },
+      ];
+    }
+
+    return [];
+  }, [query, releases]);
+
   const hasQuery = query.trim().length > 0;
+  const hasVisibleReleases = scope === 'all' && matchingReleases.length > 0;
   const noMatches =
     hasQuery &&
     !isSearching &&
+    !hasVisibleReleases &&
     results.length === 0 &&
     matchingAlbums.length === 0 &&
     matchingArtists.length === 0 &&
     matchingPlayCards.length === 0;
 
   return (
-    <AnimatePresence>
-      {isSearchOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Global Search"
-          className="fixed inset-0 z-[70] flex flex-col items-center pt-12 px-4"
-        >
+    <div
+      key="global-search-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Global Search"
+      className="fixed inset-0 z-[70] flex flex-col items-center pt-12 px-4"
+    >
           {/* Dimmed backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -221,8 +278,21 @@ export const GlobalSearchModal: React.FC = () => {
             <div className="max-h-[420px] overflow-y-auto p-3 space-y-4">
               {!hasQuery && (
                 <div className="space-y-2">
-                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Quick Jumps
+                  <div className="px-2 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Quick Jumps
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeSearch();
+                        openReleaseNotesForVersion(currentAppVersion, 'browse');
+                      }}
+                      className="text-[11px] font-mono-tech text-[var(--accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <History className="w-3 h-3" />
+                      <span>Release Notes · v{normalizeVersionInput(currentAppVersion)}</span>
+                    </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[
@@ -289,6 +359,46 @@ export const GlobalSearchModal: React.FC = () => {
                     Try another title, artist, album, or PlayCard name.
                   </p>
                 </div>
+              )}
+
+              {hasVisibleReleases && (
+                <section className="space-y-1.5">
+                  <h3 className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Release Notes ({matchingReleases.length})
+                  </h3>
+                  <div className="space-y-1">
+                    {matchingReleases.map((rel) => (
+                      <button
+                        key={rel.version}
+                        type="button"
+                        onClick={() => {
+                          closeSearch();
+                          openReleaseNotesForVersion(rel.version, 'browse');
+                        }}
+                        className="w-full px-2.5 py-2 rounded-[var(--radius-md)] flex items-center justify-between gap-3 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-7 h-7 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                            <History className="w-3.5 h-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                              {rel.title || `Spot ${rel.tag}`}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)] truncate">
+                              {rel.source === 'lookup'
+                                ? `Fetch release notes for ${rel.tag}`
+                                : `View changelog for ${rel.tag}`}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-[var(--radius-pill)] text-[10px] font-mono-tech bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] shrink-0">
+                          {rel.tag}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
               )}
 
               {hasQuery &&
@@ -392,34 +502,79 @@ export const GlobalSearchModal: React.FC = () => {
                     Tracks ({results.length})
                   </h3>
                   <div className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 overflow-hidden">
-                    {results.map((track) => (
+                    {results.map((track) => {
+                      const isUnavailable = !isTrackPlayable(track);
+                      return (
                       <div
                         key={track.id}
                         className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-[var(--bg-hover)] transition-colors"
                       >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void playTrack(track);
-                            closeSearch();
-                          }}
-                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                        >
-                          <TrackArtwork
-                            trackId={track.id}
-                            hasArtwork={track.hasArtwork}
-                            alt={track.album}
-                            sizeClass="w-9 h-9"
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold truncate">{track.title}</div>
-                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                              {track.artist} • {track.album}
+                        {isUnavailable ? (
+                          <div
+                            aria-disabled="true"
+                            title={track.lastError ?? 'Track file is unavailable'}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                          >
+                            <div className="opacity-60 saturate-50 shrink-0">
+                              <TrackArtwork
+                                trackId={track.id}
+                                hasArtwork={track.hasArtwork}
+                                alt={track.album}
+                                sizeClass="w-9 h-9"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold truncate flex items-center gap-1.5">
+                                <span className="opacity-60 truncate">{track.title}</span>
+                                <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] shrink-0">
+                                  <AlertTriangle className="w-3 h-3" />
+                                  {formatTrackAvailabilityLabel(track.availability)}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[var(--text-secondary)] truncate opacity-75">
+                                {track.artist} • {track.album}
+                              </div>
                             </div>
                           </div>
-                        </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void playTrack(track);
+                              closeSearch();
+                            }}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <TrackArtwork
+                              trackId={track.id}
+                              hasArtwork={track.hasArtwork}
+                              alt={track.album}
+                              sizeClass="w-9 h-9"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold truncate">{track.title}</div>
+                              <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                                {track.artist} • {track.album}
+                              </div>
+                            </div>
+                          </button>
+                        )}
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {isUnavailable && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void relocateTrackFile(track.id);
+                              }}
+                              title="Locate moved file"
+                              aria-label={`Locate ${track.title}`}
+                              className="glass-btn inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-pill)] text-[11px] font-medium cursor-pointer"
+                            >
+                              <FolderSearch className="w-3 h-3 text-[var(--accent)]" />
+                              <span>Locate</span>
+                            </button>
+                          )}
                           <AudioFormatBadge audio={track.audio} size="xs" />
                           <FavoriteHeartButton
                             trackId={track.id}
@@ -429,22 +584,35 @@ export const GlobalSearchModal: React.FC = () => {
                           />
                           <button
                             type="button"
+                            disabled={isUnavailable}
                             onClick={() => {
+                              if (isUnavailable) return;
                               void playTrack(track);
                               closeSearch();
                             }}
-                            title="Play track"
-                            aria-label={`Play ${track.title}`}
-                            className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
+                            title={isUnavailable ? 'Unavailable track cannot play' : 'Play track'}
+                            aria-label={
+                              isUnavailable
+                                ? `Unavailable track ${track.title}`
+                                : `Play ${track.title}`
+                            }
+                            className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
                           >
                             <Play className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => void addToQueue(track, false)}
-                            title="Add to Queue"
-                            aria-label={`Add ${track.title} to queue`}
-                            className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
+                            disabled={isUnavailable}
+                            onClick={() => {
+                              if (!isUnavailable) void addToQueue(track, false);
+                            }}
+                            title={isUnavailable ? 'Unavailable track cannot be queued' : 'Add to Queue'}
+                            aria-label={
+                              isUnavailable
+                                ? `Cannot queue unavailable track ${track.title}`
+                                : `Add ${track.title} to queue`
+                            }
+                            className="p-1.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
                           >
                             <ListPlus className="w-3.5 h-3.5" />
                           </button>
@@ -463,14 +631,28 @@ export const GlobalSearchModal: React.FC = () => {
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               )}
             </div>
           </motion.div>
         </div>
-      )}
+  );
+};
+
+/**
+ * Dropdown Global Search Modal anchored smoothly directly under the top Search pill.
+ * Replaces dedicated full-page Search navigation.
+ */
+export const GlobalSearchModal: React.FC = () => {
+  const isSearchOpen = useAppStore((s) => s.isSearchOpen);
+  const reducedMotion = useSettingsStore((s) => s.settings.reducedMotion);
+
+  return (
+    <AnimatePresence>
+      {isSearchOpen && <GlobalSearchModalContent reducedMotion={reducedMotion} />}
     </AnimatePresence>
   );
 };

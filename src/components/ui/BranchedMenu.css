@@ -196,6 +196,11 @@
   font-weight: 600;
 }
 
+.branched-menu__item[data-disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .branched-menu__icon {
   display: inline-flex;
   flex: none;

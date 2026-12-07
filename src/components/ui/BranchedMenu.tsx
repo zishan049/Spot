@@ -8,6 +8,7 @@ export interface BranchedMenuChild {
   label: string;
   icon?: ReactNode | IconSvgElement;
   badge?: string | number;
+  disabled?: boolean;
 }
 
 export interface BranchedMenuItem {
@@ -230,9 +231,13 @@ export const BranchedMenu: React.FC<BranchedMenuProps> = ({
                           type="button"
                           className="branched-menu__item"
                           aria-current={kid.value === active ? 'page' : undefined}
+                          aria-disabled={kid.disabled ? 'true' : undefined}
                           data-active={kid.value === active ? '' : undefined}
+                          data-disabled={kid.disabled ? '' : undefined}
                           tabIndex={isOpen ? 0 : -1}
-                          onClick={() => select(kid.value, kid)}
+                          onClick={() => {
+                            if (!kid.disabled) select(kid.value, kid);
+                          }}
                           onContextMenu={
                             onItemContextMenu ? (e) => onItemContextMenu(kid, e) : undefined
                           }

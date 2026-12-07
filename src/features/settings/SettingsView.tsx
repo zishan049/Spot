@@ -6,6 +6,7 @@ import {
   Cpu,
   Download,
   HardDrive,
+  History,
   Info,
   Keyboard,
   Palette,
@@ -17,7 +18,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import {
   backupCommands,
   isTauriRuntime,
@@ -31,6 +32,8 @@ import { usePlayCardsStore } from '../../stores/usePlayCardsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { formatUpdateBytes, useUpdaterStore } from '../../stores/useUpdaterStore';
+import { useReleaseNotesStore } from '../../stores/useReleaseNotesStore';
+import { SettingsReleaseNotesSection } from './SettingsReleaseNotesSection';
 import { resetAppProfile } from '../../stores/profileReset';
 import { hydrateStoresFromSettings } from '../../stores/hydratePreferences';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
@@ -65,14 +68,43 @@ const BRANCH_META: Record<SettingsBranchId, { group: string; label: string }> = 
 };
 
 export const SettingsView: React.FC = () => {
-  const { settings, setTheme, setDensity, setNavLayout, updateSettings } = useSettingsStore();
-  const {
-    health,
-    settingsBranch: activeBranch,
-    setSettingsBranch: setActiveBranch,
-  } = useAppStore();
-  const { devices } = usePlaybackStore();
-  const updater = useUpdaterStore();
+  const settings = useSettingsStore((s) => s.settings);
+  const setTheme = useSettingsStore((s) => s.setTheme);
+  const setDensity = useSettingsStore((s) => s.setDensity);
+  const setNavLayout = useSettingsStore((s) => s.setNavLayout);
+  const updateSettings = useSettingsStore((s) => s.updateSettings);
+  const health = useAppStore((s) => s.health);
+  const activeBranch = useAppStore((s) => s.settingsBranch);
+  const setActiveBranch = useAppStore((s) => s.setSettingsBranch);
+  const devices = usePlaybackStore((s) => s.devices);
+  const updaterStatus = useUpdaterStore((s) => s.status);
+  const updaterNewVersion = useUpdaterStore((s) => s.newVersion);
+  const updaterReleaseDate = useUpdaterStore((s) => s.releaseDate);
+  const updaterReleaseNotes = useUpdaterStore((s) => s.releaseNotes);
+  const updaterDownloadProgress = useUpdaterStore((s) => s.downloadProgress);
+  const updaterDownloadedBytes = useUpdaterStore((s) => s.downloadedBytes);
+  const updaterTotalBytes = useUpdaterStore((s) => s.totalBytes);
+  const updaterErrorMessage = useUpdaterStore((s) => s.errorMessage);
+  const updaterCurrentVersion = useUpdaterStore((s) => s.currentVersion);
+  const updaterCheckForUpdates = useUpdaterStore((s) => s.checkForUpdates);
+  const updaterDownloadUpdate = useUpdaterStore((s) => s.downloadUpdate);
+  const updaterInstallAndRestart = useUpdaterStore((s) => s.installAndRestart);
+  const updaterResetStatus = useUpdaterStore((s) => s.resetStatus);
+  const updater = {
+    status: updaterStatus,
+    newVersion: updaterNewVersion,
+    releaseDate: updaterReleaseDate,
+    releaseNotes: updaterReleaseNotes,
+    downloadProgress: updaterDownloadProgress,
+    downloadedBytes: updaterDownloadedBytes,
+    totalBytes: updaterTotalBytes,
+    errorMessage: updaterErrorMessage,
+    currentVersion: updaterCurrentVersion,
+    checkForUpdates: updaterCheckForUpdates,
+    downloadUpdate: updaterDownloadUpdate,
+    installAndRestart: updaterInstallAndRestart,
+    resetStatus: updaterResetStatus,
+  };
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<SpotError | null>(null);
@@ -81,16 +113,14 @@ export const SettingsView: React.FC = () => {
   const [isResettingProfile, setIsResettingProfile] = useState(false);
   const [resetProfileError, setResetProfileError] = useState<string | null>(null);
 
-  const {
-    transcriberStatus,
-    isPreparingModel,
-    downloadingModelId,
-    transcribeProgress,
-    refreshTranscriberStatus,
-    ensureAutoModel,
-    downloadModel,
-    deleteModel,
-  } = useLyricsStore();
+  const transcriberStatus = useLyricsStore((s) => s.transcriberStatus);
+  const isPreparingModel = useLyricsStore((s) => s.isPreparingModel);
+  const downloadingModelId = useLyricsStore((s) => s.downloadingModelId);
+  const transcribeProgress = useLyricsStore((s) => s.transcribeProgress);
+  const refreshTranscriberStatus = useLyricsStore((s) => s.refreshTranscriberStatus);
+  const ensureAutoModel = useLyricsStore((s) => s.ensureAutoModel);
+  const downloadModel = useLyricsStore((s) => s.downloadModel);
+  const deleteModel = useLyricsStore((s) => s.deleteModel);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -361,15 +391,13 @@ export const SettingsView: React.FC = () => {
           </div>
         )}
 
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeBranch}
-            initial={settings.reducedMotion ? false : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={settings.reducedMotion ? undefined : { opacity: 0, y: -4 }}
-            transition={{ duration: settings.reducedMotion ? 0 : 0.16 }}
-            className="space-y-5"
-          >
+        <motion.div
+          key={activeBranch}
+          initial={settings.reducedMotion ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: settings.reducedMotion ? 0 : 0.16 }}
+          className="space-y-5"
+        >
             {activeBranch === 'appearance' && (
               <section className="glass-card p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between gap-3">
@@ -970,6 +998,10 @@ export const SettingsView: React.FC = () => {
                   </button>
                 </div>
 
+                <SettingsReleaseNotesSection
+                  installedVersion={health?.appVersion ?? updater.currentVersion}
+                />
+
                 <label className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)] cursor-pointer">
                   <div>
                     <div className="text-sm font-medium">Auto-update when opening Spot</div>
@@ -1100,9 +1132,24 @@ export const SettingsView: React.FC = () => {
                 </div>
                 {health ? (
                   <>
-                    <div className="flex justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--text-secondary)]">App Version</span>
-                      <span className="font-mono-tech">{health.appVersion}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-tech">v{health.appVersion}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            useReleaseNotesStore
+                              .getState()
+                              .openForVersion(health.appVersion, 'browse')
+                          }
+                          aria-label={`Open release notes for Spot v${health.appVersion}`}
+                          className="glass-btn px-2.5 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        >
+                          <History className="w-3 h-3 text-[var(--accent)]" />
+                          <span>Release Notes</span>
+                        </button>
+                      </div>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-[var(--text-secondary)]">Library Version</span>
@@ -1159,7 +1206,6 @@ export const SettingsView: React.FC = () => {
               </section>
             )}
           </motion.div>
-        </AnimatePresence>
       </div>
 
       <dialog

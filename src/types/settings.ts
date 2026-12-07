@@ -35,6 +35,7 @@ export interface AppSettings {
   gpuOnlyTranscription: boolean;
   transcribeLanguage: string;
   transcribeModel: string | null;
+  lastSeenVersion: string | null;
 }
 
 export interface SystemHealth {

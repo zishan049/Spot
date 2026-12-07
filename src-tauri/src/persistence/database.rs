@@ -203,6 +203,7 @@ mod tests {
             gpu_only_transcription: false,
             transcribe_language: "ja".to_string(),
             transcribe_model: Some("large-v3-turbo-q5_0".to_string()),
+            last_seen_version: Some("0.1.4".to_string()),
         };
         db.save_app_settings(&updated).unwrap();
 
@@ -221,6 +222,7 @@ mod tests {
             reloaded.transcribe_model.as_deref(),
             Some("large-v3-turbo-q5_0")
         );
+        assert_eq!(reloaded.last_seen_version.as_deref(), Some("0.1.4"));
 
         // Backward-compatibility check: partial legacy JSON fills sensible defaults
         db.set_setting_raw("app_settings", r#"{"theme":"studio"}"#).unwrap();
@@ -233,6 +235,7 @@ mod tests {
         assert!(legacy.gpu_only_transcription);
         assert_eq!(legacy.transcribe_language, "auto");
         assert_eq!(legacy.transcribe_model, None);
+        assert_eq!(legacy.last_seen_version, None);
         assert_eq!(reloaded.density, DensityMode::Compact);
         assert_eq!(reloaded.nav_layout, NavLayout::Topbar);
         assert_eq!(reloaded.profile_name.as_deref(), Some("Zishan"));

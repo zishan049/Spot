@@ -103,9 +103,9 @@ pub fn queue_add(
     state: State<'_, AppState>,
     track_id: String,
     play_next: bool,
-) -> Vec<TrackRow> {
-    state.playback.add_to_queue(&track_id, play_next);
-    state.playback.queue_tracks()
+) -> Result<Vec<TrackRow>, SpotError> {
+    state.playback.add_to_queue(&track_id, play_next)?;
+    Ok(state.playback.queue_tracks())
 }
 
 #[tauri::command]

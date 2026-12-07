@@ -17,6 +17,7 @@ use commands::library::*;
 use commands::lyrics::*;
 use commands::playcards::*;
 use commands::playback::*;
+use commands::releases::*;
 use commands::smart_sort::*;
 use commands::song_space::*;
 use events::EVENT_SMART_SORT_RECOVERY;
@@ -198,6 +199,7 @@ pub fn run() {
                 state.db.clone(),
                 state.scanner.clone(),
                 state.is_scanning.clone(),
+                state.playback.clone(),
             );
 
             if let Ok(Some(interrupted)) = find_interrupted_operation(&state.db.lock()) {
@@ -229,6 +231,8 @@ pub fn run() {
             get_recently_added,
             get_track_artwork_path,
             remove_track_from_library,
+            verify_library_availability,
+            relocate_track_file,
             reveal_track_in_folder,
             clear_artwork_cache_cmd,
             toggle_favorite,
@@ -286,6 +290,8 @@ pub fn run() {
             undo_smart_sort,
             export_spot_backup,
             restore_spot_backup,
+            list_release_notes,
+            get_release_note_for_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Spot");

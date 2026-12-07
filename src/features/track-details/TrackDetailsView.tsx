@@ -1,15 +1,16 @@
 import React from 'react';
-import { Disc3, FolderOpen } from 'lucide-react';
+import { AlertTriangle, Disc3, FolderOpen, FolderSearch, Trash2 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
+import { formatTrackAvailabilityLabel, isTrackPlayable } from '../../utils/queue';
 import { AudioFormatBadge } from '../../components/badges/AudioFormatBadge';
 import { AudioQualityBadge } from '../../components/badges/AudioQualityBadge';
 import { TrackArtwork } from '../../components/library/TrackArtwork';
 
 export const TrackDetailsView: React.FC = () => {
   const { selectedTrackId, navigate } = useAppStore();
-  const { tracks, revealTrackInFolder } = useLibraryStore();
+  const { tracks, revealTrackInFolder, relocateTrackFile, removeTrackFromIndex } = useLibraryStore();
   const { currentTrack } = usePlaybackStore();
 
   const track = selectedTrackId
@@ -36,6 +37,8 @@ export const TrackDetailsView: React.FC = () => {
     );
   }
 
+  const isUnavailable = !isTrackPlayable(track);
+
   return (
     <div className="max-w-4xl space-y-6">
       <div className="glass-card p-6 flex flex-wrap gap-6 items-start">
@@ -47,22 +50,60 @@ export const TrackDetailsView: React.FC = () => {
           dataMorphTarget={track.id}
         />
         <div className="flex-1 min-w-[220px] space-y-3">
-          <h2 className="font-display text-2xl font-bold">{track.title}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display text-2xl font-bold">{track.title}</h2>
+            {isUnavailable && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--warning-soft)] text-[var(--warning)] text-xs font-semibold">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>{formatTrackAvailabilityLabel(track.availability)}</span>
+              </span>
+            )}
+          </div>
           <p className="text-sm text-[var(--text-secondary)]">
             {track.artist} • {track.album}
           </p>
+          {isUnavailable && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              {track.lastError ?? `File not found at ${track.path}`}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <AudioFormatBadge audio={track.audio} size="md" />
             <AudioQualityBadge audio={track.audio} />
           </div>
-          <button
-            type="button"
-            onClick={() => void revealTrackInFolder(track.id)}
-            className="glass-btn inline-flex items-center gap-2 px-3 py-1.5 rounded-[var(--radius-pill)] text-xs font-medium cursor-pointer"
-          >
-            <FolderOpen className="w-3.5 h-3.5" />
-            <span>Reveal in File Manager</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isUnavailable && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void relocateTrackFile(track.id)}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-[var(--radius-pill)] bg-[var(--accent)] text-[var(--accent-foreground)] spot-cta-primary text-xs font-semibold cursor-pointer"
+                >
+                  <FolderSearch className="w-3.5 h-3.5" />
+                  <span>Locate File</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void removeTrackFromIndex(track.id);
+                    navigate('library');
+                  }}
+                  className="glass-btn inline-flex items-center gap-2 px-3 py-1.5 rounded-[var(--radius-pill)] text-xs font-medium text-[var(--danger)] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove from Index</span>
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => void revealTrackInFolder(track.id)}
+              className="glass-btn inline-flex items-center gap-2 px-3 py-1.5 rounded-[var(--radius-pill)] text-xs font-medium cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>Reveal in File Manager</span>
+            </button>
+          </div>
         </div>
       </div>
 

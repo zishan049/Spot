@@ -5,11 +5,14 @@ use crate::events::EVENT_LIBRARY_CHANGED;
 use crate::library::artwork::{
     clear_artwork_cache, extract_and_cache_artwork, resolve_cached_artwork_path,
 };
-use crate::persistence::library_repo::{AlbumSummary, ArtistSummary, TrackQueryFilter};
+use crate::persistence::library_repo::{
+    AlbumSummary, ArtistSummary, AvailabilityReconcileResult, TrackQueryFilter,
+};
 use crate::persistence::playcard_repo::TrackDbMetadataEdit;
 use crate::platform::file_reveal::reveal_path_in_file_manager;
 use std::path::Path;
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
 pub fn get_tracks(
@@ -210,4 +213,61 @@ pub fn update_track_db_metadata(
         serde_json::json!({ "reason": "track_metadata_updated" }),
     );
     Ok(updated)
+}
+
+#[tauri::command]
+pub fn verify_library_availability(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AvailabilityReconcileResult, SpotError> {
+    let result = {
+        let mut db = state.db.lock();
+        db.reconcile_library_availability()?
+    };
+    if result.changed {
+        state.playback.reconcile_queue_with_db();
+        let _ = app.emit(
+            EVENT_LIBRARY_CHANGED,
+            serde_json::json!({
+                "reason": "availability_reconcile",
+                "markedUnavailable": result.marked_unavailable,
+                "restored": result.restored,
+            }),
+        );
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn relocate_track_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<Option<TrackRow>, SpotError> {
+    let (tx, mut rx) = tauri::async_runtime::channel::<Option<String>>(1);
+    app.dialog()
+        .file()
+        .add_filter(
+            "Audio Files",
+            &["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus"],
+        )
+        .pick_file(move |path| {
+            let _ = tx.blocking_send(path.map(|p| p.to_string()));
+        });
+
+    let Some(picked) = rx.recv().await.flatten() else {
+        return Ok(None);
+    };
+
+    state.session_paths.register(Path::new(&picked));
+    let updated = {
+        let mut db = state.db.lock();
+        db.relocate_track_path(&track_id, Path::new(&picked))?
+    };
+    state.playback.reconcile_queue_with_db();
+    let _ = app.emit(
+        EVENT_LIBRARY_CHANGED,
+        serde_json::json!({ "reason": "track_relocated", "trackId": track_id }),
+    );
+    Ok(Some(updated))
 }

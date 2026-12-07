@@ -137,8 +137,8 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     expect(playerBar).toHaveAttribute('data-hidden', 'true');
 
     // Playing a track reveals MiniPlayer automatically; clicking Stop hides it
-    fireEvent.click(screen.getByText('Browse Library (0)'));
-    fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Midnight Signal' }));
     expect(playerBar).toHaveAttribute('data-hidden', 'false');
     expect(playerBar).toHaveTextContent('Midnight Signal');
 
@@ -152,8 +152,8 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     render(<App />);
     expect(screen.queryByText('Local index')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Browse Library (0)'));
-    fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Midnight Signal' }));
 
     // Open Queue tab inside LibraryView (count matches Up Next across UI = 0 when 1 track playing)
     fireEvent.click(screen.getByRole('tab', { name: /Queue \(0\)/i }));
@@ -184,8 +184,8 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
 
   it('toggles favorites and opens PlayCards creation flow cleanly', async () => {
     render(<App />);
-    fireEvent.click(screen.getByText('Browse Library (0)'));
-    fireEvent.click(screen.getByLabelText('Favorite Midnight Signal'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Favorite Midnight Signal' }));
     expect(useLibraryStore.getState().tracks[0].isFavorite).toBe(true);
 
     fireEvent.click(screen.getByText('PlayCards'));
@@ -234,8 +234,8 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
 
   it('keeps TitleBar controls accessible while Full Player is open and clears removed tracks everywhere', async () => {
     render(<App />);
-    fireEvent.click(screen.getByText('Browse Library (0)'));
-    fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Midnight Signal' }));
 
     // Open Full Player; persistent TitleBar Search pill & Theme toggle stay interactive
     fireEvent.click(screen.getByLabelText('Open full player'));
@@ -277,8 +277,8 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     });
 
     render(<App />);
-    fireEvent.click(screen.getByText('Browse Library (0)'));
-    fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Midnight Signal' }));
 
     // Playing t1 from Library plays only t1 without auto-queueing t2/t3
     expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t1']);
@@ -291,7 +291,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     expect(screen.getByRole('tab', { name: /Queue \(1\)/i })).toBeInTheDocument();
 
     // Playing a single track when Queue has manual items keeps manual items in Up Next without adding library tracks
-    fireEvent.click(screen.getByLabelText('Play Nova Pulse'));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Nova Pulse' }));
     expect(usePlaybackStore.getState().queue.map((t) => t.id)).toEqual(['t3', 't2']);
     expect(usePlaybackStore.getState().status.explicitQueueIndices).toEqual([1]);
     expect(screen.getByRole('tab', { name: /Queue \(1\)/i })).toBeInTheDocument();
@@ -372,7 +372,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     });
 
     render(<App />);
-    fireEvent.click(screen.getByText('Browse Library (0)'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
     fireEvent.click(screen.getByRole('tab', { name: /Albums \(1\)/i }));
 
     // Left-click Album -> expands BranchedMenu showing tracks in the album
@@ -406,7 +406,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
 
   it('toggles custom SpotCheckbox state cleanly for multi-track selection in Library', () => {
     render(<App />);
-    fireEvent.click(screen.getByText('Browse Library (0)'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
 
     const checkbox = screen.getByRole('checkbox', { name: 'Select Midnight Signal' });
     expect(checkbox).not.toBeChecked();
@@ -444,7 +444,7 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     });
 
     render(<App />);
-    fireEvent.click(screen.getByText('Browse Library (0)'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
     fireEvent.click(screen.getByRole('tab', { name: /Artists \(1\)/i }));
 
     // Left-click Artist -> expands BranchedMenu showing tracks across artist releases
@@ -510,8 +510,8 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
     }));
 
     render(<App />);
-    fireEvent.click(screen.getByText('Browse Library (0)'));
-    fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Midnight Signal' }));
     fireEvent.click(screen.getByLabelText('Queue Orbit Echo'));
 
     fireEvent.click(screen.getByLabelText('Open full player'));
@@ -599,8 +599,8 @@ describe('AppShell theme switching, flat nav, search modal, miniplayer auto-hide
 
   it('shows seekable audio waveform in Full Player when track has no lyrics and auto lyrics is off', async () => {
     render(<App />);
-    fireEvent.click(screen.getByText('Browse Library (0)'));
-    fireEvent.click(screen.getByLabelText('Play Midnight Signal'));
+    fireEvent.click(screen.getByRole('button', { name: /Browse Library/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Midnight Signal' }));
     fireEvent.click(screen.getByLabelText('Open full player'));
 
     const fullPlayerDialog = screen.getByRole('dialog', { name: 'Full Player' });

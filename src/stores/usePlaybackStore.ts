@@ -6,7 +6,7 @@ import {
   queueCommands,
 } from '../services/ipc';
 import { useAppStore } from './useAppStore';
-import { resolveQueueIndex } from '../utils/queue';
+import { isTrackPlayable, resolveQueueIndex } from '../utils/queue';
 import {
   toSpotError,
   type AudioDeviceDescriptor,
@@ -17,6 +17,25 @@ import {
   type SpotError,
   type TrackRow,
 } from '../types';
+
+function unavailableTrackError(track: TrackRow): SpotError {
+  if (track.availability === 'unsupported_codec') {
+    return {
+      code: 'UNSUPPORTED_CODEC',
+      what: 'Spot cannot decode this audio codec.',
+      why: track.lastError ?? `${track.title} uses an unsupported codec.`,
+      nextStep: 'Play another track or convert the file to FLAC, WAV, MP3, AAC, or Vorbis.',
+      recoverable: true,
+    };
+  }
+  return {
+    code: 'PATH_NOT_FOUND',
+    what: 'This track is unavailable because its file was moved or deleted.',
+    why: track.lastError ?? `${track.title} could not be found at ${track.path}.`,
+    nextStep: 'Locate the moved file, restore the folder in Song Space, or remove it from the index.',
+    recoverable: true,
+  };
+}
 
 interface PlaybackStoreState {
   status: PlaybackStatus;
@@ -110,6 +129,11 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
   },
 
   playTrack: async (track, contextQueue) => {
+    if (!isTrackPlayable(track)) {
+      set({ error: unavailableTrackError(track) });
+      return;
+    }
+    const playableContextQueue = contextQueue?.filter(isTrackPlayable);
     useAppStore.getState().resetMiniPlayerOverride();
     if (!isTauriRuntime()) {
       set((s) => {
@@ -121,16 +145,20 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
         const explicitSet = new Set(s.status.explicitQueueIndices ?? []);
         const scanStart = curIdx >= 0 ? curIdx + 1 : 0;
         const preservedExplicit = s.queue.filter(
-          (t, idx) => idx >= scanStart && explicitSet.has(idx) && t.id !== track.id
+          (t, idx) =>
+            idx >= scanStart &&
+            explicitSet.has(idx) &&
+            t.id !== track.id &&
+            isTrackPlayable(t)
         );
 
         const entries: Array<{ row: TrackRow; explicit: boolean }> = [];
         let activeIdx = 0;
 
-        if (contextQueue && contextQueue.length > 0) {
-          const pos = contextQueue.findIndex((t) => t.id === track.id);
+        if (playableContextQueue && playableContextQueue.length > 0) {
+          const pos = playableContextQueue.findIndex((t) => t.id === track.id);
           if (pos >= 0) {
-            for (const item of contextQueue.slice(0, pos)) {
+            for (const item of playableContextQueue.slice(0, pos)) {
               entries.push({ row: item, explicit: false });
             }
             activeIdx = entries.length;
@@ -138,7 +166,7 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
             for (const exp of preservedExplicit) {
               entries.push({ row: exp, explicit: true });
             }
-            for (const item of contextQueue.slice(pos + 1)) {
+            for (const item of playableContextQueue.slice(pos + 1)) {
               entries.push({ row: item, explicit: false });
             }
           } else {
@@ -146,7 +174,7 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
             for (const exp of preservedExplicit) {
               entries.push({ row: exp, explicit: true });
             }
-            for (const item of contextQueue) {
+            for (const item of playableContextQueue) {
               entries.push({ row: item, explicit: false });
             }
           }
@@ -195,7 +223,7 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
           errorMessage: null,
         },
       }));
-      const ids = contextQueue?.map((t) => t.id);
+      const ids = playableContextQueue?.map((t) => t.id);
       const status = await playbackCommands.playTrack(track.id, ids);
       set({ status, currentTrack: track });
       void get().loadHistory();
@@ -278,13 +306,21 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
         s.currentTrack?.id ?? null,
         s.status.queueIndex
       );
-      let nextIdx: number | null = null;
-      if (curIdx < 0) nextIdx = 0;
-      else if (curIdx + 1 < s.queue.length) nextIdx = curIdx + 1;
-      else if (s.status.repeatMode === 'all') nextIdx = 0;
-
-      if (nextIdx !== null) {
-        await get().playQueueIndex(nextIdx);
+      const candidates: number[] = [];
+      if (curIdx < 0) {
+        for (let i = 0; i < s.queue.length; i++) candidates.push(i);
+      } else {
+        for (let i = curIdx + 1; i < s.queue.length; i++) candidates.push(i);
+        if (s.status.repeatMode === 'all') {
+          for (let i = 0; i < curIdx; i++) candidates.push(i);
+        }
+      }
+      const nextPlayable = candidates.find((idx) => {
+        const item = s.queue[idx];
+        return item && isTrackPlayable(item);
+      });
+      if (nextPlayable !== undefined) {
+        await get().playQueueIndex(nextPlayable);
       } else {
         await get().stop();
       }
@@ -307,13 +343,27 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
         s.currentTrack?.id ?? null,
         s.status.queueIndex
       );
-      const prevIdx =
-        curIdx > 0
-          ? curIdx - 1
-          : s.status.repeatMode === 'all'
-            ? s.queue.length - 1
-            : 0;
-      await get().playQueueIndex(prevIdx);
+      const candidates: number[] = [];
+      if (curIdx > 0) {
+        for (let i = curIdx - 1; i >= 0; i--) candidates.push(i);
+      }
+      if (s.status.repeatMode === 'all') {
+        for (let i = s.queue.length - 1; i > Math.max(0, curIdx); i--) {
+          candidates.push(i);
+        }
+      }
+      if (candidates.length === 0 && curIdx === 0) {
+        candidates.push(0);
+      }
+      const prevPlayable = candidates.find((idx) => {
+        const item = s.queue[idx];
+        return item && isTrackPlayable(item);
+      });
+      if (prevPlayable !== undefined) {
+        await get().playQueueIndex(prevPlayable);
+      } else {
+        await get().stop();
+      }
       return;
     }
     try {
@@ -357,11 +407,16 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
   },
 
   playQueueIndex: async (index) => {
+    const targetTrack = get().queue[index];
+    if (targetTrack && !isTrackPlayable(targetTrack)) {
+      set({ error: unavailableTrackError(targetTrack) });
+      return;
+    }
     useAppStore.getState().resetMiniPlayerOverride();
     if (!isTauriRuntime()) {
       set((s) => {
         const target = s.queue[index];
-        if (!target) return s;
+        if (!target || !isTrackPlayable(target)) return s;
         const nextExplicit = (s.status.explicitQueueIndices ?? []).filter((i) => i !== index);
         return {
           currentTrack: target,
@@ -389,6 +444,10 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
   },
 
   addToQueue: async (track, playNext) => {
+    if (!isTrackPlayable(track)) {
+      set({ error: unavailableTrackError(track) });
+      return;
+    }
     if (!isTauriRuntime()) {
       set((s) => {
         const curIdx = resolveQueueIndex(
@@ -434,8 +493,12 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
       });
       return;
     }
-    const queue = await queueCommands.add(track.id, playNext);
-    set({ queue });
+    try {
+      const queue = await queueCommands.add(track.id, playNext);
+      set({ queue, error: null });
+    } catch (err) {
+      set({ error: toSpotError(err) });
+    }
   },
 
   removeFromQueue: async (index) => {

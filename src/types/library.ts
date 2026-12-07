@@ -64,6 +64,12 @@ export interface LibraryStats {
   favoriteCount: number;
 }
 
+export interface AvailabilityReconcileResult {
+  changed: boolean;
+  markedUnavailable: number;
+  restored: number;
+}
+
 export interface AlbumSummary {
   album: string;
   artist: string;

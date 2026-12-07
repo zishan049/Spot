@@ -31,6 +31,10 @@ export type RightPanelMode = 'closed' | 'queue' | 'track-details' | 'history';
 export type MiniPlayerOverride = 'auto' | 'shown' | 'hidden';
 export type SplashRevealStage = 'holding' | 'settled';
 export type FullPlayerTab = 'queue' | 'lyrics' | 'credits' | 'details';
+export interface PendingLibraryFocus {
+  tab: 'albums' | 'artists';
+  key: string;
+}
 export type SettingsBranchId =
   | 'appearance'
   | 'shortcuts'
@@ -103,9 +107,11 @@ interface AppState {
   stats: LibraryStats;
   health: SystemHealth | null;
   bootstrapError: SpotError | null;
+  pendingLibraryFocus: PendingLibraryFocus | null;
   navigate: (route: AppRoute) => void;
   setLibraryTab: (tab: LibraryTab) => void;
-  openLibraryBranch: (tab: LibraryTab) => void;
+  openLibraryBranch: (tab: LibraryTab, focusKey?: string) => void;
+  clearPendingLibraryFocus: () => void;
   setSettingsBranch: (branch: SettingsBranchId) => void;
   openSettingsBranch: (branch: SettingsBranchId) => void;
   openSearch: () => void;
@@ -161,6 +167,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   stats: EMPTY_STATS,
   health: null,
   bootstrapError: null,
+  pendingLibraryFocus: null,
 
   navigate: (route) => {
     const prevRoute = get().route;
@@ -201,10 +208,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     persistUiPref({ defaultLibraryView: libraryTab });
   },
 
-  openLibraryBranch: (libraryTab) => {
+  openLibraryBranch: (libraryTab, focusKey) => {
     const prevRoute = get().route;
     const prevTab = get().libraryTab;
     const wasFullPlayerOpen = get().isFullPlayerOpen;
+    const nextFocus: PendingLibraryFocus | null =
+      focusKey && (libraryTab === 'albums' || libraryTab === 'artists')
+        ? { tab: libraryTab, key: focusKey }
+        : null;
 
     if (prevRoute !== 'library') {
       const direction = getRouteDirection(prevRoute, 'library');
@@ -215,6 +226,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             route: 'library',
             libraryTab,
             isFullPlayerOpen: false,
+            pendingLibraryFocus: nextFocus,
           });
         },
         { targetRoute: 'library' }
@@ -223,15 +235,25 @@ export const useAppStore = create<AppState>((set, get) => ({
       runViewTransition(
         ['subtab'],
         () => {
-          set({ libraryTab, isFullPlayerOpen: false });
+          set({
+            libraryTab,
+            isFullPlayerOpen: false,
+            pendingLibraryFocus: nextFocus,
+          });
         },
         { targetRoute: 'library' }
       );
-    } else if (wasFullPlayerOpen) {
-      set({ isFullPlayerOpen: false });
+    } else if (wasFullPlayerOpen || nextFocus !== null || get().pendingLibraryFocus !== null) {
+      set({ isFullPlayerOpen: false, pendingLibraryFocus: nextFocus });
     }
 
     persistUiPref({ activeRoute: 'library', defaultLibraryView: libraryTab });
+  },
+
+  clearPendingLibraryFocus: () => {
+    if (get().pendingLibraryFocus !== null) {
+      set({ pendingLibraryFocus: null });
+    }
   },
 
   setSettingsBranch: (settingsBranch) => set({ settingsBranch }),
@@ -407,7 +429,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         isInitializing: false,
         health: {
-          appVersion: '0.1.4-preview',
+          appVersion: '0.1.5-preview',
           schemaVersion: 3,
           dataDir: 'Browser preview',
           dbDir: 'Browser preview',
@@ -458,5 +480,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       stats,
       health,
       bootstrapError: null,
+      pendingLibraryFocus: null,
     }),
 }));

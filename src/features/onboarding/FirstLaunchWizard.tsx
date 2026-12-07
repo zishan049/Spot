@@ -3,6 +3,8 @@ import { CheckCircle2, FolderOpen, FolderPlus, Mic, ShieldCheck, User } from 'lu
 import { motion } from 'motion/react';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import { useUpdaterStore } from '../../stores/useUpdaterStore';
+import { normalizeVersionInput } from '../../data/bundledReleaseNotes';
 import { ErrorBanner } from '../../components/feedback/ErrorBanner';
 import { JellyToggle } from '../../components/ui/JellyRadio';
 import { SpotLogo } from '../../components/ui/SpotLogo';
@@ -27,10 +29,12 @@ export const FirstLaunchWizard: React.FC = () => {
   if (settings.onboardingCompleted) return null;
 
   const finishOnboarding = async () => {
+    const runningVersion = normalizeVersionInput(useUpdaterStore.getState().currentVersion) || '0.1.5';
     await updateSettings({
       profileName: nameInput.trim() || null,
       autoTranscribeLyrics: autoTranscribeOptIn,
       onboardingCompleted: true,
+      lastSeenVersion: runningVersion,
     });
   };
 

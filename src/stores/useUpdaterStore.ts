@@ -68,7 +68,7 @@ export function formatUpdateBytes(bytes: number): string {
 
 export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
   status: 'idle',
-  currentVersion: '0.1.4',
+  currentVersion: '0.1.5',
   newVersion: null,
   releaseDate: null,
   releaseNotes: null,

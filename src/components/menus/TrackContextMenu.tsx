@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Disc3,
   FolderOpen,
+  FolderSearch,
   Heart,
   Info,
   ListEnd,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { TrackRow } from '../../types';
+import { isTrackPlayable } from '../../utils/queue';
 import { AudioFormatBadge } from '../badges/AudioFormatBadge';
 
 export interface ContextMenuState {
@@ -31,6 +33,7 @@ interface TrackContextMenuProps {
   onToggleFavorite: (track: TrackRow) => void;
   onInspect: (track: TrackRow) => void;
   onReveal: (track: TrackRow) => void;
+  onRelocate?: (track: TrackRow) => void;
   onRemoveFromQueue?: (track: TrackRow) => void;
   onRemoveFromIndex?: (track: TrackRow) => void;
 }
@@ -45,6 +48,7 @@ export const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
   onToggleFavorite,
   onInspect,
   onReveal,
+  onRelocate,
   onRemoveFromQueue,
   onRemoveFromIndex,
 }) => {
@@ -87,10 +91,41 @@ export const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
 
   if (!menu) return null;
 
-  const items = [
-    { label: 'Play Now', icon: Play, action: () => onPlay(menu.track) },
-    { label: 'Play Next', icon: ListPlus, action: () => onPlayNext(menu.track) },
-    { label: 'Add to Queue', icon: ListEnd, action: () => onAddToQueue(menu.track) },
+  const isUnavailable = !isTrackPlayable(menu.track);
+  const items: Array<{
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    action: () => void;
+    danger?: boolean;
+    disabled?: boolean;
+  }> = [
+    {
+      label: isUnavailable ? 'Play Now (Unavailable)' : 'Play Now',
+      icon: Play,
+      disabled: isUnavailable,
+      action: () => onPlay(menu.track),
+    },
+    {
+      label: 'Play Next',
+      icon: ListPlus,
+      disabled: isUnavailable,
+      action: () => onPlayNext(menu.track),
+    },
+    {
+      label: 'Add to Queue',
+      icon: ListEnd,
+      disabled: isUnavailable,
+      action: () => onAddToQueue(menu.track),
+    },
+    ...(isUnavailable && onRelocate
+      ? [
+          {
+            label: 'Locate Moved File',
+            icon: FolderSearch,
+            action: () => onRelocate(menu.track),
+          },
+        ]
+      : []),
     { label: 'Add to PlayCard', icon: Disc3, action: () => onAddToPlayCard(menu.track) },
     {
       label: menu.track.isFavorite ? 'Remove Favorite' : 'Add to Favorites',
@@ -144,23 +179,29 @@ export const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
 
       {items.map((item, idx) => {
         const Icon = item.icon;
-        const active = focusedIndex === idx;
+        const active = focusedIndex === idx && !item.disabled;
         return (
           <button
             key={item.label}
             type="button"
             role="menuitem"
-            onMouseEnter={() => setFocusedIndex(idx)}
+            disabled={item.disabled}
+            onMouseEnter={() => {
+              if (!item.disabled) setFocusedIndex(idx);
+            }}
             onClick={() => {
+              if (item.disabled) return;
               item.action();
               onClose();
             }}
-            className={`group relative w-full px-2.5 py-1.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-left transition-all duration-150 cursor-pointer active:scale-[0.98] ${
-              item.danger
-                ? 'text-[var(--danger)] hover:bg-[var(--danger-soft)]'
-                : active
-                  ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] translate-x-0.5'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            className={`group relative w-full px-2.5 py-1.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-left transition-all duration-150 ${
+              item.disabled
+                ? 'opacity-40 text-[var(--text-muted)] cursor-not-allowed'
+                : item.danger
+                  ? 'text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer active:scale-[0.98]'
+                  : active
+                    ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] translate-x-0.5 cursor-pointer active:scale-[0.98]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer active:scale-[0.98]'
             }`}
           >
             {!item.danger && (
