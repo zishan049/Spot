@@ -1414,3 +1414,102 @@ progress.spot-progress::-moz-progress-bar {
 html[data-reduced-motion="true"] progress.spot-progress {
   --progress-bar-indeterminate-animation-duration: 10s;
 }
+
+/* ── Release Notes Responsive Semantic Table ────────────────────────────── */
+.spot-release-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(320px, 60vh);
+  container-type: inline-size;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.spot-release-table-wrapper table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 11px;
+  text-align: left;
+}
+
+.spot-release-table-wrapper thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.spot-release-table-wrapper thead th {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-weight: 600;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.spot-release-table-wrapper tbody th,
+.spot-release-table-wrapper tbody td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  vertical-align: top;
+}
+
+.spot-release-table-wrapper tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.spot-release-table-wrapper tbody tr:last-child th,
+.spot-release-table-wrapper tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+@container (width < 340px) {
+  .spot-release-table-wrapper table,
+  .spot-release-table-wrapper thead,
+  .spot-release-table-wrapper tbody,
+  .spot-release-table-wrapper tr,
+  .spot-release-table-wrapper th,
+  .spot-release-table-wrapper td {
+    display: block;
+  }
+
+  .spot-release-table-wrapper thead {
+    display: none;
+  }
+
+  .spot-release-table-wrapper tbody tr {
+    padding-block: 4px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .spot-release-table-wrapper tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .spot-release-table-wrapper tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--bg-elevated);
+    border-bottom: 0;
+  }
+
+  .spot-release-table-wrapper tbody td {
+    border-bottom: 0;
+    padding-block: 3px;
+  }
+
+  .spot-release-table-wrapper tbody td::before {
+    content: attr(data-col-label) ": ";
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+}

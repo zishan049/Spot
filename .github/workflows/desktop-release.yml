@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       release_notes:
-        description: "What's new in this release (markdown supported)"
+        description: "What's new in this release (markdown supported; single-line pastes auto-format)"
         required: false
         type: string
         default: ''
@@ -111,6 +111,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-vite-
 
+      - name: Format Release Notes
+        id: release_notes
+        env:
+          SPOT_RELEASE_VERSION: ${{ github.event.inputs.version || github.ref_name }}
+          SPOT_RELEASE_NOTES: ${{ github.event.inputs.release_notes || '' }}
+          SPOT_WRITE_GITHUB_OUTPUT: 'true'
+        run: node scripts/format-release-notes.mjs
+
       - name: Build & Publish Release
         uses: tauri-apps/tauri-action@v0
         env:
@@ -120,23 +128,7 @@ jobs:
         with:
           tagName: ${{ github.event.inputs.version || github.ref_name }}
           releaseName: 'Spot ${{ github.event.inputs.version || github.ref_name }}'
-          releaseBody: |
-            ## What's New in Spot ${{ github.event.inputs.version || github.ref_name }}
-
-            ${{ github.event.inputs.release_notes || '_No release notes provided._' }}
-
-            ---
-
-            ### Installation
-            | Platform | File |
-            |----------|------|
-            | Windows  | `Spot_*_x64-setup.exe` (NSIS installer) |
-            | Linux    | `.deb` (Debian/Ubuntu) · `.AppImage` (portable) |
-            | macOS    | `Spot_*_universal.dmg` (Apple Silicon & Intel) |
-
-            > **macOS:** Builds are ad-hoc signed (not notarized); on first launch, right-click **Spot.app** → **Open** (or run `xattr -cr /Applications/Spot.app`).
-
-            > In-app updates: **Settings → Application & Updates → Check for Updates**
+          releaseBody: ${{ steps.release_notes.outputs.body }}
           releaseDraft: false
           prerelease: ${{ github.event.inputs.prerelease == 'true' }}
           args: ${{ matrix.args }}

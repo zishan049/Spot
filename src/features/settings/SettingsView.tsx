@@ -1016,7 +1016,7 @@ export const SettingsView: React.FC = () => {
                     </div>
 
                     {updater.releaseNotes && (
-                      <div className="max-h-36 overflow-y-auto p-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80">
+                      <div className="max-h-64 overflow-y-auto p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/85">
                         <ReleaseNotesBody markdown={updater.releaseNotes} />
                       </div>
                     )}

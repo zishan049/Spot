@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { normalizeReleaseNotesMarkdown } from '../../utils/releaseNotesFormat.mjs';
 
 interface ReleaseNotesBodyProps {
   markdown: string | null | undefined;
@@ -167,22 +168,32 @@ export const ReleaseNotesBody: React.FC<ReleaseNotesBodyProps> = ({
   emptyText = 'No release notes provided.',
   className = '',
 }) => {
-  const trimmed = markdown?.trim();
-  if (!trimmed) {
+  const normalized = useMemo(() => normalizeReleaseNotesMarkdown(markdown), [markdown]);
+
+  if (!normalized) {
     return <p className={`text-xs text-[var(--text-muted)] italic ${className}`}>{emptyText}</p>;
   }
 
-  const lines = trimmed.split(/\r?\n/);
+  const lines = normalized.split('\n');
   const blocks: React.ReactNode[] = [];
   let listItems: { ordered: boolean; items: React.ReactNode[] } | null = null;
   let i = 0;
+
+  const parsePipeCells = (rowLine: string): string[] =>
+    rowLine
+      .slice(1, -1)
+      .split('|')
+      .map((cell) => cell.trim());
 
   const flushList = () => {
     if (!listItems) return;
     const key = `list-${blocks.length}`;
     if (listItems.ordered) {
       blocks.push(
-        <ol key={key} className="list-decimal pl-4 space-y-1 text-xs text-[var(--text-secondary)]">
+        <ol
+          key={key}
+          className="list-decimal pl-4 space-y-1.5 text-xs text-[var(--text-secondary)]"
+        >
           {listItems.items.map((item, idx) => (
             <li key={`${key}-${idx}`} className="leading-relaxed">
               {item}
@@ -192,7 +203,10 @@ export const ReleaseNotesBody: React.FC<ReleaseNotesBodyProps> = ({
       );
     } else {
       blocks.push(
-        <ul key={key} className="list-disc pl-4 space-y-1 text-xs text-[var(--text-secondary)]">
+        <ul
+          key={key}
+          className="list-disc pl-4 space-y-1.5 text-xs text-[var(--text-secondary)] marker:text-[var(--accent)]"
+        >
           {listItems.items.map((item, idx) => (
             <li key={`${key}-${idx}`} className="leading-relaxed">
               {item}
@@ -214,10 +228,35 @@ export const ReleaseNotesBody: React.FC<ReleaseNotesBodyProps> = ({
       continue;
     }
 
+    // Fenced code blocks (` ```lang ... ``` `)
+    if (lineTrimmed.startsWith('```')) {
+      flushList();
+      const lang = lineTrimmed.slice(3).trim();
+      const codeLines: string[] = [];
+      let j = i + 1;
+      while (j < lines.length && !lines[j].trim().startsWith('```')) {
+        codeLines.push(lines[j]);
+        j += 1;
+      }
+      blocks.push(
+        <pre
+          key={`code-${i}`}
+          role="region"
+          aria-label={lang ? `${lang} code block` : 'Code block'}
+          tabIndex={0}
+          className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[11px] font-mono-tech text-[var(--text-primary)] overflow-x-auto"
+        >
+          <code>{codeLines.join('\n')}</code>
+        </pre>
+      );
+      i = j < lines.length ? j + 1 : j;
+      continue;
+    }
+
     // Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(lineTrimmed)) {
       flushList();
-      blocks.push(<hr key={`hr-${i}`} className="border-[var(--border-subtle)] my-2" />);
+      blocks.push(<hr key={`hr-${i}`} className="border-[var(--border-subtle)] my-2.5" />);
       i += 1;
       continue;
     }
@@ -230,19 +269,25 @@ export const ReleaseNotesBody: React.FC<ReleaseNotesBodyProps> = ({
       const content = renderInline(headingMatch[2], `h-${i}`);
       if (level === 1) {
         blocks.push(
-          <h3 key={`h-${i}`} className="text-sm font-bold text-[var(--text-primary)] pt-1">
+          <h3
+            key={`h-${i}`}
+            className="font-display text-sm font-bold text-[var(--text-primary)] tracking-tight pt-1"
+          >
             {content}
           </h3>
         );
       } else if (level === 2) {
         blocks.push(
-          <h4 key={`h-${i}`} className="text-xs font-bold text-[var(--text-primary)] pt-1">
+          <h4
+            key={`h-${i}`}
+            className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)] pt-2 pb-1 border-b border-[var(--border-subtle)]/70"
+          >
             {content}
           </h4>
         );
       } else {
         blocks.push(
-          <h5 key={`h-${i}`} className="text-xs font-semibold text-[var(--text-primary)] pt-0.5">
+          <h5 key={`h-${i}`} className="text-xs font-semibold text-[var(--text-primary)] pt-1.5">
             {content}
           </h5>
         );
@@ -294,18 +339,72 @@ export const ReleaseNotesBody: React.FC<ReleaseNotesBodyProps> = ({
       continue;
     }
 
-    // Table rows (render cleanly as monospace lines if present in releaseBody)
+    // Semantic Responsive Table (consumes header + separator + body rows)
     if (lineTrimmed.startsWith('|') && lineTrimmed.endsWith('|')) {
       flushList();
-      const isSeparator = /^\|[\s|:-]+\|$/.test(lineTrimmed);
-      if (!isSeparator) {
+      const rawTableLines: string[] = [];
+      let j = i;
+      while (j < lines.length) {
+        const candidate = lines[j].trim();
+        if (candidate.startsWith('|') && candidate.endsWith('|')) {
+          rawTableLines.push(candidate);
+          j += 1;
+        } else {
+          break;
+        }
+      }
+
+      const dataRows = rawTableLines.filter((r) => !/^\|[\s|:-]+\|$/.test(r));
+      if (dataRows.length > 0) {
+        const [headerRow, ...bodyRows] = dataRows;
+        const headers = parsePipeCells(headerRow);
+        const tableKey = `tbl-${i}`;
+
         blocks.push(
-          <div key={`tbl-${i}`} className="font-mono-tech text-[11px] text-[var(--text-secondary)]">
-            {renderInline(lineTrimmed.slice(1, -1).replace(/\s*\|\s*/g, '  ·  '), `tbl-${i}`)}
+          <div
+            key={tableKey}
+            tabIndex={0}
+            role="region"
+            aria-label="Release notes details table"
+            className="spot-release-table-wrapper"
+          >
+            <table>
+              <thead>
+                <tr>
+                  {headers.map((header, ci) => (
+                    <th key={ci} scope="col">
+                      {renderInline(header, `${tableKey}-th-${ci}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              {bodyRows.length > 0 && (
+                <tbody>
+                  {bodyRows.map((rowLine, ri) => {
+                    const cells = parsePipeCells(rowLine);
+                    return (
+                      <tr key={ri}>
+                        {cells.map((cell, ci) =>
+                          ci === 0 ? (
+                            <th key={ci} scope="row">
+                              {renderInline(cell, `${tableKey}-r${ri}-c${ci}`)}
+                            </th>
+                          ) : (
+                            <td key={ci} data-col-label={headers[ci] ?? ''}>
+                              {renderInline(cell, `${tableKey}-r${ri}-c${ci}`)}
+                            </td>
+                          )
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              )}
+            </table>
           </div>
         );
       }
-      i += 1;
+      i = j;
       continue;
     }
 
@@ -321,5 +420,9 @@ export const ReleaseNotesBody: React.FC<ReleaseNotesBodyProps> = ({
 
   flushList();
 
-  return <div className={`space-y-2 ${className}`}>{blocks}</div>;
+  return (
+    <article aria-label="Release notes" className={`space-y-2.5 ${className}`}>
+      {blocks}
+    </article>
+  );
 };

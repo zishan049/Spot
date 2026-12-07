@@ -202,7 +202,7 @@ export const UpdateNotice: React.FC = () => {
                 </button>
               </div>
 
-              <div className="max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 p-3.5">
+              <div className="max-h-80 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/85 p-4">
                 <ReleaseNotesBody markdown={releaseNotes} />
               </div>
 
